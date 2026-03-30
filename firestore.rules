@@ -1,0 +1,194 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isApproved() {
+      return isAuthenticated() && (
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role != 'Pending' ||
+        (request.auth.token.email == "himaelmadaany@gmail.com" && request.auth.token.email_verified == true)
+      );
+    }
+
+    function isAdmin() {
+      return isAuthenticated() && (
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'Admin' ||
+        (request.auth.token.email == "himaelmadaany@gmail.com" && request.auth.token.email_verified == true)
+      );
+    }
+
+    function getUserData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function hasPermission(module, action) {
+      let permString = module + '.' + action;
+      return isAuthenticated() && (
+        (request.auth.token.email == "himaelmadaany@gmail.com" && request.auth.token.email_verified == true) ||
+        (
+          getUserData().role != 'Pending' &&
+          (
+            getUserData().role == 'Admin' ||
+            (
+              'permissions' in getUserData() &&
+              getUserData().permissions != null &&
+              (getUserData().permissions.hasAny([permString]) || (action == 'view' && getUserData().permissions.hasAny([module])))
+            ) ||
+            (
+              (!('permissions' in getUserData()) || getUserData().permissions == null) &&
+              (
+                (module == 'employees' && getUserData().role in ['HR', 'Manager']) ||
+                (module == 'onboarding' && getUserData().role in ['HR', 'Manager']) ||
+                (module == 'organization' && getUserData().role in ['HR', 'Manager']) ||
+                (module == 'settings' && getUserData().role == 'Admin') ||
+                (module != 'employees' && module != 'onboarding' && module != 'organization' && module != 'settings')
+              )
+            )
+          )
+        )
+      );
+    }
+
+    // ===============================================================
+    // Rules
+    // ===============================================================
+
+    match /users/{userId} {
+      allow read: if isApproved() || request.auth.uid == userId;
+      allow create: if isAuthenticated() && (
+        (request.auth.uid == userId && request.resource.data.role == 'Pending') || isAdmin()
+      );
+      allow update: if isAuthenticated() && (
+        (request.auth.uid == userId && request.resource.data.role == resource.data.role) || isAdmin()
+      );
+      allow delete: if isAdmin();
+    }
+
+    match /employees/{employeeId} {
+      allow read: if hasPermission('employees', 'view');
+      allow create: if hasPermission('employees', 'add');
+      allow update: if hasPermission('employees', 'edit');
+      allow delete: if hasPermission('employees', 'delete');
+    }
+
+    match /departments/{departmentId} {
+      allow read: if hasPermission('organization', 'view');
+      allow create: if hasPermission('organization', 'add');
+      allow update: if hasPermission('organization', 'edit');
+      allow delete: if hasPermission('organization', 'delete');
+    }
+
+    match /performanceReviews/{reviewId} {
+      allow read: if hasPermission('performance', 'view');
+      allow create: if hasPermission('performance', 'add');
+      allow update: if hasPermission('performance', 'edit');
+      allow delete: if hasPermission('performance', 'delete');
+    }
+
+    match /salaryScales/{scaleId} {
+      allow read: if hasPermission('employees', 'view');
+      allow create: if hasPermission('employees', 'add');
+      allow update: if hasPermission('employees', 'edit');
+      allow delete: if hasPermission('employees', 'delete');
+    }
+
+    match /attendance/{attendanceId} {
+      allow read: if hasPermission('attendance', 'view');
+      allow create: if hasPermission('attendance', 'add');
+      allow update: if hasPermission('attendance', 'edit');
+      allow delete: if hasPermission('attendance', 'delete');
+    }
+
+    match /timesheets/{timesheetId} {
+      allow read: if hasPermission('timesheets', 'view');
+      allow create: if hasPermission('timesheets', 'add');
+      allow update: if hasPermission('timesheets', 'edit');
+      allow delete: if hasPermission('timesheets', 'delete');
+    }
+
+    match /leaveBalances/{balanceId} {
+      allow read: if hasPermission('leave', 'view');
+      allow create: if hasPermission('leave', 'add');
+      allow update: if hasPermission('leave', 'edit');
+      allow delete: if hasPermission('leave', 'delete');
+    }
+
+    match /leaveRequests/{requestId} {
+      allow read: if hasPermission('leave', 'view');
+      allow create: if hasPermission('leave', 'add');
+      allow update: if hasPermission('leave', 'edit');
+      allow delete: if hasPermission('leave', 'delete');
+    }
+
+    match /courses/{courseId} {
+      allow read: if hasPermission('training', 'view');
+      allow create: if hasPermission('training', 'add');
+      allow update: if hasPermission('training', 'edit');
+      allow delete: if hasPermission('training', 'delete');
+    }
+
+    match /tasks/{taskId} {
+      allow read: if isApproved();
+      allow write: if isApproved();
+    }
+
+    match /notifications/{notificationId} {
+      allow read: if isApproved();
+      allow write: if isApproved();
+    }
+
+    match /onboardingTasks/{taskId} {
+      allow read: if hasPermission('onboarding', 'view');
+      allow create: if hasPermission('onboarding', 'add');
+      allow update: if hasPermission('onboarding', 'edit');
+      allow delete: if hasPermission('onboarding', 'delete');
+    }
+
+    match /templates/{templateId} {
+      allow read: if hasPermission('templates', 'view');
+      allow create: if hasPermission('templates', 'add');
+      allow update: if hasPermission('templates', 'edit');
+      allow delete: if hasPermission('templates', 'delete');
+    }
+
+    match /companyRecords/{recordId} {
+      allow read: if hasPermission('records', 'view');
+      allow create: if hasPermission('records', 'add');
+      allow update: if hasPermission('records', 'edit');
+      allow delete: if hasPermission('records', 'delete');
+    }
+
+    match /contracts/{contractId} {
+      allow read: if hasPermission('employees', 'view');
+      allow create: if hasPermission('employees', 'add');
+      allow update: if hasPermission('employees', 'edit');
+      allow delete: if hasPermission('employees', 'delete');
+    }
+
+    match /violations/{violationId} {
+      allow read: if hasPermission('employees', 'view');
+      allow create: if hasPermission('employees', 'add');
+      allow update: if hasPermission('employees', 'edit');
+      allow delete: if hasPermission('employees', 'delete');
+    }
+
+    match /jobs/{jobId} {
+      allow read: if hasPermission('recruitment', 'view');
+      allow create: if hasPermission('recruitment', 'add');
+      allow update: if hasPermission('recruitment', 'edit');
+      allow delete: if hasPermission('recruitment', 'delete');
+    }
+
+    match /candidates/{candidateId} {
+      allow read: if hasPermission('recruitment', 'view');
+      allow create: if hasPermission('recruitment', 'add');
+      allow update: if hasPermission('recruitment', 'edit');
+      allow delete: if hasPermission('recruitment', 'delete');
+    }
+  }
+}

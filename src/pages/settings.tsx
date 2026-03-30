@@ -16,10 +16,10 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Search, Plus, Building, Edit, Trash2, X, Users, Key, AlertTriangle } from 'lucide-react';
-import { useAppContext, User, UserRole } from '@/context/AppContext';
+import { useAppContext, User, UserRole, AVAILABLE_MODULES, getDefaultPermissions } from '@/context/AppContext';
 
 export function Settings() {
-  const { departments, addDepartment, updateDepartment, deleteDepartment, employees, registeredUsers, registerUser, updateUserRole, deleteUser } = useAppContext();
+  const { departments, addDepartment, updateDepartment, deleteDepartment, employees, registeredUsers, registerUser, updateUserRole, updateUserPermissions, deleteUser } = useAppContext();
   const [activeTab, setActiveTab] = useState<'departments' | 'users'>('departments');
   const [searchTerm, setSearchTerm] = useState('');
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -30,6 +30,7 @@ export function Settings() {
   const [isAddUserModalOpen, setIsAddUserModalOpen] = useState(false);
   const [isEditUserModalOpen, setIsEditUserModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<User | null>(null);
+  const [editingPermissions, setEditingPermissions] = useState<string[]>([]);
   const [newUser, setNewUser] = useState({ name: '', email: '', role: 'Employee' as UserRole });
 
   const handleAddDept = (e: React.FormEvent) => {
@@ -81,6 +82,7 @@ export function Settings() {
     e.preventDefault();
     if (editingUser) {
       updateUserRole(editingUser.id, editingUser.role);
+      updateUserPermissions(editingUser.id, editingPermissions);
       setIsEditUserModalOpen(false);
       setEditingUser(null);
     }
@@ -254,6 +256,7 @@ export function Settings() {
                         user.role === 'Admin' ? 'bg-purple-50 dark:bg-purple-900/30 text-purple-700 dark:text-purple-400 ring-purple-700/10' :
                         user.role === 'HR' ? 'bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400 ring-blue-700/10' :
                         user.role === 'Manager' ? 'bg-emerald-50 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400 ring-emerald-700/10' :
+                        user.role === 'Pending' ? 'bg-amber-50 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 ring-amber-700/10' :
                         'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-400 ring-slate-700/10'
                       }`}>
                         {user.role}
@@ -267,6 +270,7 @@ export function Settings() {
                           className="text-slate-400 dark:text-slate-500 hover:text-indigo-600 dark:hover:text-indigo-400"
                           onClick={() => {
                             setEditingUser(user);
+                            setEditingPermissions(user.permissions || getDefaultPermissions(user.role));
                             setIsEditUserModalOpen(true);
                           }}
                         >
@@ -400,6 +404,7 @@ export function Settings() {
                     value={newUser.role} 
                     onChange={e => setNewUser({...newUser, role: e.target.value as UserRole})}
                   >
+                    <option value="Pending" className="dark:bg-zinc-800">قيد الانتظار (Pending)</option>
                     <option value="Employee" className="dark:bg-zinc-800">موظف (Employee)</option>
                     <option value="Manager" className="dark:bg-zinc-800">مدير (Manager)</option>
                     <option value="HR" className="dark:bg-zinc-800">موارد بشرية (HR)</option>
@@ -437,17 +442,81 @@ export function Settings() {
                   <Input required type="email" value={editingUser.email} onChange={e => setEditingUser({...editingUser, email: e.target.value})} dir="ltr" className="text-left dark:bg-zinc-800 dark:border-zinc-700 dark:text-white rounded-xl" />
                 </div>
                 <div className="space-y-2">
-                  <label className="text-sm font-bold text-zinc-700 dark:text-zinc-300">الصلاحية</label>
+                  <label className="text-sm font-bold text-zinc-700 dark:text-zinc-300">الصلاحية الأساسية</label>
                   <select 
                     className="flex h-10 w-full rounded-xl border border-zinc-200 dark:border-zinc-700 bg-transparent dark:bg-zinc-800 px-3 py-2 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 dark:text-white" 
                     value={editingUser.role} 
-                    onChange={e => setEditingUser({...editingUser, role: e.target.value as UserRole})}
+                    onChange={e => {
+                      const newRole = e.target.value as UserRole;
+                      setEditingUser({...editingUser, role: newRole});
+                      setEditingPermissions(getDefaultPermissions(newRole));
+                    }}
                   >
+                    <option value="Pending" className="dark:bg-zinc-800">قيد الانتظار (Pending)</option>
                     <option value="Employee" className="dark:bg-zinc-800">موظف (Employee)</option>
                     <option value="Manager" className="dark:bg-zinc-800">مدير (Manager)</option>
                     <option value="HR" className="dark:bg-zinc-800">موارد بشرية (HR)</option>
                     <option value="Admin" className="dark:bg-zinc-800">مدير نظام (Admin)</option>
                   </select>
+                </div>
+                
+                <div className="space-y-3 pt-2 border-t border-zinc-200 dark:border-zinc-800">
+                  <div className="flex items-center justify-between">
+                    <label className="text-sm font-bold text-zinc-700 dark:text-zinc-300">صلاحيات الوصول المخصصة</label>
+                    <Button 
+                      type="button" 
+                      variant="ghost" 
+                      size="sm" 
+                      className="text-xs h-7 text-violet-600 dark:text-violet-400"
+                      onClick={() => setEditingPermissions(getDefaultPermissions(editingUser.role))}
+                    >
+                      إعادة للوضع الافتراضي
+                    </Button>
+                  </div>
+                  <div className="overflow-x-auto max-h-[300px] overflow-y-auto">
+                    <table className="w-full text-sm text-right">
+                      <thead className="sticky top-0 bg-white dark:bg-zinc-900 z-10">
+                        <tr className="border-b border-zinc-200 dark:border-zinc-800">
+                          <th className="pb-2 font-medium text-zinc-500">القسم</th>
+                          <th className="pb-2 font-medium text-zinc-500 text-center">عرض</th>
+                          <th className="pb-2 font-medium text-zinc-500 text-center">إضافة</th>
+                          <th className="pb-2 font-medium text-zinc-500 text-center">تعديل</th>
+                          <th className="pb-2 font-medium text-zinc-500 text-center">حذف</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {AVAILABLE_MODULES.map(module => (
+                          <tr key={module.id} className="border-b border-zinc-100 dark:border-zinc-800/50 last:border-0">
+                            <td className="py-2 text-zinc-700 dark:text-zinc-300">{module.label}</td>
+                            {['view', 'add', 'edit', 'delete'].map(action => {
+                              const permString = `${module.id}.${action}`;
+                              const isAvailable = module.actions.includes(action);
+                              return (
+                                <td key={action} className="py-2 text-center">
+                                  {isAvailable ? (
+                                    <input 
+                                      type="checkbox" 
+                                      className="rounded border-zinc-300 text-violet-600 focus:ring-violet-600 dark:border-zinc-700 dark:bg-zinc-800 dark:checked:bg-violet-600"
+                                      checked={editingPermissions.includes(permString) || (action === 'view' && editingPermissions.includes(module.id))}
+                                      onChange={(e) => {
+                                        if (e.target.checked) {
+                                          setEditingPermissions([...editingPermissions.filter(p => p !== module.id), permString]);
+                                        } else {
+                                          setEditingPermissions(editingPermissions.filter(id => id !== permString && id !== module.id));
+                                        }
+                                      }}
+                                    />
+                                  ) : (
+                                    <span className="text-zinc-300 dark:text-zinc-700">-</span>
+                                  )}
+                                </td>
+                              );
+                            })}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               </form>
             </div>

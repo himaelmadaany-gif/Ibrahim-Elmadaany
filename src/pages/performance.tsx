@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useMemo } from 'react';
 import { 
   Card, 
   CardContent, 
@@ -16,12 +16,16 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
-import { Search, Plus, TrendingUp, Award, Target, X, AlertCircle, Edit, Trash2, AlertTriangle } from 'lucide-react';
+import { Search, Plus, TrendingUp, Award, Target, X, AlertCircle, Edit, Trash2, AlertTriangle, Upload, Download, Filter, XCircle } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAppContext } from '@/context/AppContext';
+import * as XLSX from 'xlsx';
 
 export function Performance() {
-  const { employees, performanceReviews, addReview, updateReview, deleteReview, attendance } = useAppContext();
+  const { employees, performanceReviews, addReview, updateReview, deleteReview, attendance, hasPermission } = useAppContext();
+  const canAddPerformance = hasPermission('performance', 'add');
+  const canEditPerformance = hasPermission('performance', 'edit');
+  const canDeletePerformance = hasPermission('performance', 'delete');
   const [searchTerm, setSearchTerm] = useState('');
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
@@ -65,6 +69,12 @@ export function Performance() {
 
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [reviewToDelete, setReviewToDelete] = useState<string | null>(null);
+  const [isFilterModalOpen, setIsFilterModalOpen] = useState(false);
+  const [filters, setFilters] = useState({
+    rating: 'الكل',
+    quarter: 'الكل'
+  });
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleDeleteReview = (id: string, e: React.MouseEvent) => {
     e.preventDefault();
@@ -95,10 +105,80 @@ export function Performance() {
 
   const selectedEmployeeStats = getEmployeeAttendanceStats(newReview.employeeId);
 
-  const filteredReviews = performanceReviews.filter(review => {
-    const emp = employees.find(e => e.id === review.employeeId);
-    return emp && (emp.name.includes(searchTerm) || emp.id.includes(searchTerm));
-  });
+  const filteredReviews = useMemo(() => {
+    return performanceReviews.filter(review => {
+      const emp = employees.find(e => e.id === review.employeeId);
+      const matchesSearch = emp && (emp.name.includes(searchTerm) || emp.id.includes(searchTerm));
+      const matchesRating = filters.rating === 'الكل' || review.rating === filters.rating;
+      const matchesQuarter = filters.quarter === 'الكل' || review.quarter === filters.quarter;
+      return matchesSearch && matchesRating && matchesQuarter;
+    });
+  }, [performanceReviews, employees, searchTerm, filters]);
+
+  const handleExport = () => {
+    const exportData = filteredReviews.map(review => {
+      const emp = employees.find(e => e.id === review.employeeId);
+      return {
+        'معرف الموظف': review.employeeId,
+        'اسم الموظف': emp ? emp.name : 'غير معروف',
+        'السنة': review.year,
+        'الربع': review.quarter,
+        'التقييم': review.rating,
+        'الدرجة': review.score,
+        'ملاحظات': review.comments || ''
+      };
+    });
+
+    const ws = XLSX.utils.json_to_sheet(exportData);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "تقييمات الأداء");
+    XLSX.writeFile(wb, `performance_reviews_export_${new Date().toISOString().split('T')[0]}.xlsx`);
+  };
+
+  const handleImport = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = (evt) => {
+      try {
+        const bstr = evt.target?.result;
+        const wb = XLSX.read(bstr, { type: 'binary' });
+        const wsname = wb.SheetNames[0];
+        const ws = wb.Sheets[wsname];
+        const data = XLSX.utils.sheet_to_json(ws);
+
+        let importedCount = 0;
+        data.forEach((row: any) => {
+          const empId = row['معرف الموظف'];
+          const year = row['السنة']?.toString();
+          const quarter = row['الربع'];
+          
+          if (empId && year && quarter) {
+            const emp = employees.find(e => e.id === empId);
+            if (emp) {
+              addReview({
+                employeeId: empId,
+                year: year,
+                quarter: quarter,
+                rating: row['التقييم'] || 'جيد',
+                score: Number(row['الدرجة']) || 80,
+                comments: row['ملاحظات'] || ''
+              } as any);
+              importedCount++;
+            }
+          }
+        });
+
+        if (fileInputRef.current) fileInputRef.current.value = '';
+        alert(`تم استيراد ${importedCount} تقييم أداء بنجاح.`);
+      } catch (error) {
+        console.error("Error importing file:", error);
+        alert("حدث خطأ أثناء استيراد الملف. يرجى التأكد من صيغة الملف.");
+      }
+    };
+    reader.readAsBinaryString(file);
+  };
 
   return (
     <div className="space-y-6 animate-in fade-in duration-500" dir="rtl">
@@ -107,10 +187,49 @@ export function Performance() {
           <h1 className="text-3xl font-extrabold tracking-tight text-zinc-900 dark:text-white">إدارة الأداء</h1>
           <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1">تقييم أداء الموظفين ومتابعة الأهداف.</p>
         </div>
-        <Button onClick={() => setIsAddModalOpen(true)} className="bg-violet-600 hover:bg-violet-700 text-white group rounded-xl shadow-lg shadow-violet-500/20">
-          <Plus className="h-4 w-4 ml-2 transition-transform duration-300 group-hover:rotate-90 group-hover:scale-125" />
-          إضافة تقييم
-        </Button>
+        <div className="flex items-center gap-2">
+          <input 
+            type="file" 
+            accept=".xlsx, .xls" 
+            className="hidden" 
+            ref={fileInputRef}
+            onChange={handleImport}
+          />
+          {canAddPerformance && (
+            <Button variant="outline" onClick={() => fileInputRef.current?.click()} className="dark:border-zinc-700 dark:text-zinc-300">
+              <Upload className="h-4 w-4 ml-2" />
+              استيراد
+            </Button>
+          )}
+          <Button variant="outline" onClick={handleExport} className="dark:border-zinc-700 dark:text-zinc-300">
+            <Download className="h-4 w-4 ml-2" />
+            تصدير
+          </Button>
+          {canAddPerformance && (
+            <Button onClick={() => setIsAddModalOpen(true)} className="bg-violet-600 hover:bg-violet-700 text-white group rounded-xl shadow-lg shadow-violet-500/20">
+              <Plus className="h-4 w-4 ml-2 transition-transform duration-300 group-hover:rotate-90 group-hover:scale-125" />
+              إضافة تقييم
+            </Button>
+          )}
+        </div>
+      </div>
+
+      <div className="bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-200 dark:border-zinc-800 shadow-sm overflow-hidden mb-6">
+        <div className="p-4 flex flex-col sm:flex-row gap-4 justify-between items-center bg-zinc-50/50 dark:bg-zinc-900/50">
+          <div className="relative w-full sm:w-72">
+            <Search className="absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-zinc-400" />
+            <Input 
+              placeholder="بحث عن موظف..." 
+              className="pr-9 bg-white dark:bg-zinc-950 border-zinc-200 dark:border-zinc-800"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+            />
+          </div>
+          <Button variant="outline" onClick={() => setIsFilterModalOpen(true)} className="w-full sm:w-auto dark:border-zinc-700 dark:text-zinc-300">
+            <Filter className="h-4 w-4 ml-2" />
+            تصفية
+          </Button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -159,15 +278,6 @@ export function Performance() {
         <CardHeader className="border-b border-zinc-50 dark:border-zinc-800 pb-4">
           <div className="flex items-center justify-between">
             <CardTitle className="text-lg font-bold text-zinc-800 dark:text-white">سجل التقييمات</CardTitle>
-            <div className="relative w-64 group/search">
-              <Search className="absolute right-3 top-2.5 h-4 w-4 text-zinc-400 dark:text-zinc-500 transition-colors duration-300 group-focus-within/search:text-violet-600 dark:group-focus-within/search:text-violet-400" />
-              <Input 
-                placeholder="البحث باسم الموظف..." 
-                className="pr-9 bg-zinc-50 dark:bg-zinc-800/50 border-zinc-200 dark:border-zinc-700 transition-all duration-300 focus:bg-white dark:focus:bg-zinc-800 focus:ring-2 focus:ring-violet-500/20 dark:text-white rounded-xl" 
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-              />
-            </div>
           </div>
         </CardHeader>
         <CardContent className="p-0">
@@ -227,27 +337,33 @@ export function Performance() {
                       {review.comments}
                     </TableCell>
                     <TableCell>
-                      <div className="flex items-center gap-2">
-                        <Button 
-                          variant="ghost" 
-                          size="icon" 
-                          className="text-zinc-400 dark:text-zinc-500 hover:text-violet-600 dark:hover:text-violet-400 rounded-xl"
-                          onClick={() => {
-                            setEditingReview(review);
-                            setIsEditModalOpen(true);
-                          }}
-                        >
-                          <Edit className="h-4 w-4" />
-                        </Button>
-                        <Button 
-                          variant="ghost" 
-                          size="icon" 
-                          className="text-zinc-400 dark:text-zinc-500 hover:text-rose-600 dark:hover:text-rose-400 rounded-xl"
-                          onClick={(e) => handleDeleteReview(review.id, e)}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      </div>
+                      {(canEditPerformance || canDeletePerformance) && (
+                        <div className="flex items-center gap-2">
+                          {canEditPerformance && (
+                            <Button 
+                              variant="ghost" 
+                              size="icon" 
+                              className="text-zinc-400 dark:text-zinc-500 hover:text-violet-600 dark:hover:text-violet-400 rounded-xl"
+                              onClick={() => {
+                                setEditingReview(review);
+                                setIsEditModalOpen(true);
+                              }}
+                            >
+                              <Edit className="h-4 w-4" />
+                            </Button>
+                          )}
+                          {canDeletePerformance && (
+                            <Button 
+                              variant="ghost" 
+                              size="icon" 
+                              className="text-zinc-400 dark:text-zinc-500 hover:text-rose-600 dark:hover:text-rose-400 rounded-xl"
+                              onClick={(e) => handleDeleteReview(review.id, e)}
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          )}
+                        </div>
+                      )}
                     </TableCell>
                   </TableRow>
                 );
@@ -261,6 +377,61 @@ export function Performance() {
           </Table>
         </CardContent>
       </Card>
+
+      {/* Filter Modal */}
+      {isFilterModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-in fade-in duration-200" dir="rtl">
+          <div className="bg-white dark:bg-zinc-900 rounded-2xl shadow-xl w-full max-w-md border border-zinc-200 dark:border-zinc-800 overflow-hidden">
+            <div className="p-6 border-b border-zinc-100 dark:border-zinc-800 flex justify-between items-center">
+              <h3 className="text-lg font-bold text-zinc-900 dark:text-white flex items-center gap-2">
+                <Filter className="h-5 w-5 text-violet-600 dark:text-violet-400" />
+                تصفية التقييمات
+              </h3>
+              <button onClick={() => setIsFilterModalOpen(false)} className="text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-300">
+                <XCircle className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="p-6 space-y-4">
+              <div className="space-y-2">
+                <label className="text-sm font-medium text-zinc-700 dark:text-zinc-300">التقييم</label>
+                <select 
+                  value={filters.rating}
+                  onChange={(e) => setFilters({...filters, rating: e.target.value})}
+                  className="w-full h-10 px-3 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-sm focus:ring-2 focus:ring-violet-500 outline-none"
+                >
+                  <option value="الكل">الكل</option>
+                  <option value="ممتاز">ممتاز</option>
+                  <option value="جيد جداً">جيد جداً</option>
+                  <option value="جيد">جيد</option>
+                  <option value="مقبول">مقبول</option>
+                  <option value="ضعيف">ضعيف</option>
+                </select>
+              </div>
+              <div className="space-y-2">
+                <label className="text-sm font-medium text-zinc-700 dark:text-zinc-300">الربع</label>
+                <select 
+                  value={filters.quarter}
+                  onChange={(e) => setFilters({...filters, quarter: e.target.value})}
+                  className="w-full h-10 px-3 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-sm focus:ring-2 focus:ring-violet-500 outline-none"
+                >
+                  <option value="الكل">الكل</option>
+                  <option value="Q1">Q1</option>
+                  <option value="Q2">Q2</option>
+                  <option value="Q3">Q3</option>
+                  <option value="Q4">Q4</option>
+                </select>
+              </div>
+              <div className="pt-4 flex gap-3">
+                <Button onClick={() => setIsFilterModalOpen(false)} className="flex-1 bg-violet-600 hover:bg-violet-700 text-white rounded-xl">تطبيق الفلاتر</Button>
+                <Button onClick={() => {
+                  setFilters({ rating: 'الكل', quarter: 'الكل' });
+                  setIsFilterModalOpen(false);
+                }} variant="outline" className="flex-1 rounded-xl">إعادة ضبط</Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Add Review Modal */}
       {isAddModalOpen && (

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useRef, useMemo } from 'react';
 import { 
   Table, 
   TableBody, 
@@ -11,13 +11,17 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
-import { Calendar, Plus, CheckCircle2, XCircle, Clock, Filter, X, RefreshCw, Trash2, AlertTriangle } from 'lucide-react';
+import { Calendar, Plus, CheckCircle2, XCircle, Clock, Filter, X, RefreshCw, Trash2, AlertTriangle, Upload, Download, Search } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import * as XLSX from 'xlsx';
 
 import { useAppContext } from '@/context/AppContext';
 
 export function Leave() {
-  const { employees, leaveBalances, updateLeaveBalance, leaveRequests, addLeaveRequest, updateLeaveRequest, deleteLeaveRequest } = useAppContext();
+  const { employees, leaveBalances, updateLeaveBalance, leaveRequests, addLeaveRequest, updateLeaveRequest, deleteLeaveRequest, hasPermission } = useAppContext();
+  const canAddLeave = hasPermission('leave', 'add');
+  const canEditLeave = hasPermission('leave', 'edit');
+  const canDeleteLeave = hasPermission('leave', 'delete');
   const [isAddModalOpen, setIsAddModalOpen] = React.useState(false);
   const [newRequest, setNewRequest] = React.useState({
     employeeId: '', type: 'إجازة سنوية', startDate: '', endDate: ''
@@ -55,6 +59,13 @@ export function Leave() {
 
   const [isDeleteModalOpen, setIsDeleteModalOpen] = React.useState(false);
   const [requestToDelete, setRequestToDelete] = React.useState<string | null>(null);
+  const [isFilterModalOpen, setIsFilterModalOpen] = useState(false);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [filters, setFilters] = useState({
+    status: 'الكل',
+    type: 'الكل'
+  });
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleDeleteRequest = (id: string, e: React.MouseEvent) => {
     e.preventDefault();
@@ -111,6 +122,87 @@ export function Leave() {
     alert('تم تحديث الأرصدة بنجاح');
   };
 
+  const filteredRequests = useMemo(() => {
+    return leaveRequests.filter(req => {
+      const emp = employees.find(e => e.id === req.employeeId);
+      const matchesSearch = emp && (emp.name.includes(searchTerm) || emp.id.includes(searchTerm));
+      const matchesStatus = filters.status === 'الكل' || req.status === filters.status;
+      const matchesType = filters.type === 'الكل' || req.type === filters.type;
+      return matchesSearch && matchesStatus && matchesType;
+    });
+  }, [leaveRequests, employees, searchTerm, filters]);
+
+  const handleExport = () => {
+    const exportData = filteredRequests.map(req => {
+      const emp = employees.find(e => e.id === req.employeeId);
+      return {
+        'معرف الموظف': req.employeeId,
+        'اسم الموظف': emp ? emp.name : 'غير معروف',
+        'نوع الإجازة': req.type,
+        'تاريخ البدء': req.startDate,
+        'تاريخ الانتهاء': req.endDate,
+        'عدد الأيام': req.days,
+        'الحالة': req.status
+      };
+    });
+
+    const ws = XLSX.utils.json_to_sheet(exportData);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "طلبات الإجازات");
+    XLSX.writeFile(wb, `leave_requests_export_${new Date().toISOString().split('T')[0]}.xlsx`);
+  };
+
+  const handleImport = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = (evt) => {
+      try {
+        const bstr = evt.target?.result;
+        const wb = XLSX.read(bstr, { type: 'binary' });
+        const wsname = wb.SheetNames[0];
+        const ws = wb.Sheets[wsname];
+        const data = XLSX.utils.sheet_to_json(ws);
+
+        let importedCount = 0;
+        data.forEach((row: any) => {
+          const empId = row['معرف الموظف'];
+          const type = row['نوع الإجازة'];
+          const startDate = row['تاريخ البدء'];
+          const endDate = row['تاريخ الانتهاء'];
+          const status = row['الحالة'] || 'قيد الانتظار';
+          
+          if (empId && type && startDate && endDate) {
+            const emp = employees.find(e => e.id === empId);
+            if (emp) {
+              const start = new Date(startDate);
+              const end = new Date(endDate);
+              const days = Math.ceil((end.getTime() - start.getTime()) / (1000 * 3600 * 24)) + 1;
+              
+              addLeaveRequest({
+                employeeId: empId,
+                type: type,
+                startDate: startDate,
+                endDate: endDate,
+                days: days,
+                status: status
+              } as any);
+              importedCount++;
+            }
+          }
+        });
+
+        if (fileInputRef.current) fileInputRef.current.value = '';
+        alert(`تم استيراد ${importedCount} طلب إجازة بنجاح.`);
+      } catch (error) {
+        console.error("Error importing file:", error);
+        alert("حدث خطأ أثناء استيراد الملف. يرجى التأكد من صيغة الملف.");
+      }
+    };
+    reader.readAsBinaryString(file);
+  };
+
   return (
     <div className="space-y-6 animate-in fade-in duration-500" dir="rtl">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -119,13 +211,52 @@ export function Leave() {
           <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1">متابعة طلبات الإجازة، الأرصدة، وأنواع الإجازات.</p>
         </div>
         <div className="flex items-center gap-2">
-          <Button variant="outline" onClick={handleMonthlyAccrual} className="group dark:border-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-800 rounded-xl">
-            <RefreshCw className="h-4 w-4 ml-2 transition-transform duration-300 group-hover:rotate-180" />
-            تحديث الأرصدة شهرياً
+          <input 
+            type="file" 
+            accept=".xlsx, .xls" 
+            className="hidden" 
+            ref={fileInputRef}
+            onChange={handleImport}
+          />
+          {canAddLeave && (
+            <Button variant="outline" onClick={() => fileInputRef.current?.click()} className="dark:border-zinc-700 dark:text-zinc-300">
+              <Upload className="h-4 w-4 ml-2" />
+              استيراد
+            </Button>
+          )}
+          <Button variant="outline" onClick={handleExport} className="dark:border-zinc-700 dark:text-zinc-300">
+            <Download className="h-4 w-4 ml-2" />
+            تصدير
           </Button>
-          <Button onClick={() => setIsAddModalOpen(true)} className="bg-violet-600 hover:bg-violet-700 text-white group rounded-xl shadow-lg shadow-violet-500/20">
-            <Plus className="h-4 w-4 ml-2 transition-transform duration-300 group-hover:rotate-90 group-hover:scale-125" />
-            طلب إجازة جديد
+          {canEditLeave && (
+            <Button variant="outline" onClick={handleMonthlyAccrual} className="group dark:border-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-800 rounded-xl">
+              <RefreshCw className="h-4 w-4 ml-2 transition-transform duration-300 group-hover:rotate-180" />
+              تحديث الأرصدة شهرياً
+            </Button>
+          )}
+          {canAddLeave && (
+            <Button onClick={() => setIsAddModalOpen(true)} className="bg-violet-600 hover:bg-violet-700 text-white group rounded-xl shadow-lg shadow-violet-500/20">
+              <Plus className="h-4 w-4 ml-2 transition-transform duration-300 group-hover:rotate-90 group-hover:scale-125" />
+              طلب إجازة جديد
+            </Button>
+          )}
+        </div>
+      </div>
+
+      <div className="bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-200 dark:border-zinc-800 shadow-sm overflow-hidden mb-6">
+        <div className="p-4 flex flex-col sm:flex-row gap-4 justify-between items-center bg-zinc-50/50 dark:bg-zinc-900/50">
+          <div className="relative w-full sm:w-72">
+            <Search className="absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-zinc-400" />
+            <Input 
+              placeholder="بحث عن موظف..." 
+              className="pr-9 bg-white dark:bg-zinc-950 border-zinc-200 dark:border-zinc-800"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+            />
+          </div>
+          <Button variant="outline" onClick={() => setIsFilterModalOpen(true)} className="w-full sm:w-auto dark:border-zinc-700 dark:text-zinc-300">
+            <Filter className="h-4 w-4 ml-2" />
+            تصفية
           </Button>
         </div>
       </div>
@@ -175,7 +306,7 @@ export function Leave() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {leaveRequests.map((req) => {
+                {filteredRequests.map((req) => {
                   const emp = employees.find(e => e.id === req.employeeId);
                   return (
                     <TableRow key={req.id} className="hover:bg-zinc-50 dark:hover:bg-zinc-800/50 transition-colors border-zinc-200 dark:border-zinc-800">
@@ -201,30 +332,91 @@ export function Leave() {
                         </Badge>
                       </TableCell>
                       <TableCell>
-                        <div className="flex items-center gap-1">
-                          {req.status === 'قيد الانتظار' && (
-                            <>
-                              <Button variant="ghost" size="icon" className="text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-900/30 hover:text-emerald-700 dark:hover:text-emerald-300 rounded-xl" onClick={(e) => { e.stopPropagation(); updateStatus(req.id, 'معتمدة'); }}>
-                                <CheckCircle2 className="h-4 w-4" />
+                        {(canEditLeave || canDeleteLeave) && (
+                          <div className="flex items-center gap-1">
+                            {canEditLeave && req.status === 'قيد الانتظار' && (
+                              <>
+                                <Button variant="ghost" size="icon" className="text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-900/30 hover:text-emerald-700 dark:hover:text-emerald-300 rounded-xl" onClick={(e) => { e.stopPropagation(); updateStatus(req.id, 'معتمدة'); }}>
+                                  <CheckCircle2 className="h-4 w-4" />
+                                </Button>
+                                <Button variant="ghost" size="icon" className="text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-900/30 hover:text-rose-700 dark:hover:text-rose-300 rounded-xl" onClick={(e) => { e.stopPropagation(); updateStatus(req.id, 'مرفوضة'); }}>
+                                  <XCircle className="h-4 w-4" />
+                                </Button>
+                              </>
+                            )}
+                            {canDeleteLeave && (
+                              <Button variant="ghost" size="icon" className="text-zinc-400 dark:text-zinc-500 hover:text-rose-600 dark:hover:text-rose-400 rounded-xl" onClick={(e) => handleDeleteRequest(req.id, e)}>
+                                <Trash2 className="h-4 w-4" />
                               </Button>
-                              <Button variant="ghost" size="icon" className="text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-900/30 hover:text-rose-700 dark:hover:text-rose-300 rounded-xl" onClick={(e) => { e.stopPropagation(); updateStatus(req.id, 'مرفوضة'); }}>
-                                <XCircle className="h-4 w-4" />
-                              </Button>
-                            </>
-                          )}
-                          <Button variant="ghost" size="icon" className="text-zinc-400 dark:text-zinc-500 hover:text-rose-600 dark:hover:text-rose-400 rounded-xl" onClick={(e) => handleDeleteRequest(req.id, e)}>
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
-                        </div>
+                            )}
+                          </div>
+                        )}
                       </TableCell>
                     </TableRow>
                   );
                 })}
+                {filteredRequests.length === 0 && (
+                  <TableRow className="border-zinc-200 dark:border-zinc-800">
+                    <TableCell colSpan={6} className="text-center text-zinc-500 dark:text-zinc-400 py-12">لا توجد طلبات إجازة</TableCell>
+                  </TableRow>
+                )}
               </TableBody>
             </Table>
           </CardContent>
         </Card>
       </div>
+
+      {/* Filter Modal */}
+      {isFilterModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-in fade-in duration-200" dir="rtl">
+          <div className="bg-white dark:bg-zinc-900 rounded-2xl shadow-xl w-full max-w-md border border-zinc-200 dark:border-zinc-800 overflow-hidden">
+            <div className="p-6 border-b border-zinc-100 dark:border-zinc-800 flex justify-between items-center">
+              <h3 className="text-lg font-bold text-zinc-900 dark:text-white flex items-center gap-2">
+                <Filter className="h-5 w-5 text-violet-600 dark:text-violet-400" />
+                تصفية الإجازات
+              </h3>
+              <button onClick={() => setIsFilterModalOpen(false)} className="text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-300">
+                <XCircle className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="p-6 space-y-4">
+              <div className="space-y-2">
+                <label className="text-sm font-medium text-zinc-700 dark:text-zinc-300">الحالة</label>
+                <select 
+                  value={filters.status}
+                  onChange={(e) => setFilters({...filters, status: e.target.value})}
+                  className="w-full h-10 px-3 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-sm focus:ring-2 focus:ring-violet-500 outline-none"
+                >
+                  <option value="الكل">الكل</option>
+                  <option value="قيد الانتظار">قيد الانتظار</option>
+                  <option value="معتمدة">معتمدة</option>
+                  <option value="مرفوضة">مرفوضة</option>
+                </select>
+              </div>
+              <div className="space-y-2">
+                <label className="text-sm font-medium text-zinc-700 dark:text-zinc-300">نوع الإجازة</label>
+                <select 
+                  value={filters.type}
+                  onChange={(e) => setFilters({...filters, type: e.target.value})}
+                  className="w-full h-10 px-3 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-sm focus:ring-2 focus:ring-violet-500 outline-none"
+                >
+                  <option value="الكل">الكل</option>
+                  <option value="إجازة سنوية">إجازة سنوية</option>
+                  <option value="إجازة مرضية">إجازة مرضية</option>
+                  <option value="إجازة بدون راتب">إجازة بدون راتب</option>
+                </select>
+              </div>
+              <div className="pt-4 flex gap-3">
+                <Button onClick={() => setIsFilterModalOpen(false)} className="flex-1 bg-violet-600 hover:bg-violet-700 text-white rounded-xl">تطبيق الفلاتر</Button>
+                <Button onClick={() => {
+                  setFilters({ status: 'الكل', type: 'الكل' });
+                  setIsFilterModalOpen(false);
+                }} variant="outline" className="flex-1 rounded-xl">إعادة ضبط</Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Comprehensive Leave Tracking Section */}
       <Card className="border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-sm rounded-2xl overflow-hidden">

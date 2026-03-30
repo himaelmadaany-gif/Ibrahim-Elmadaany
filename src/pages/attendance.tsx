@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useMemo } from 'react';
 import { 
   Card, 
   CardContent, 
@@ -16,12 +16,16 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
-import { Search, Plus, Clock, Calendar, CheckCircle2, XCircle, AlertCircle, X, Edit, Trash2, AlertTriangle } from 'lucide-react';
+import { Search, Plus, Clock, Calendar, CheckCircle2, XCircle, AlertCircle, X, Edit, Trash2, AlertTriangle, Upload, Download, Filter } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAppContext } from '@/context/AppContext';
+import * as XLSX from 'xlsx';
 
 export function Attendance() {
-  const { employees, attendance, addAttendance, updateAttendance, deleteAttendance } = useAppContext();
+  const { employees, attendance, addAttendance, updateAttendance, deleteAttendance, hasPermission } = useAppContext();
+  const canAddAttendance = hasPermission('attendance', 'add');
+  const canEditAttendance = hasPermission('attendance', 'edit');
+  const canDeleteAttendance = hasPermission('attendance', 'delete');
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedDate, setSelectedDate] = useState(new Date().toISOString().split('T')[0]);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -72,6 +76,11 @@ export function Attendance() {
 
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [recordToDelete, setRecordToDelete] = useState<string | null>(null);
+  const [isFilterModalOpen, setIsFilterModalOpen] = useState(false);
+  const [filters, setFilters] = useState({
+    status: 'الكل'
+  });
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleDeleteRecord = (id: string, e: React.MouseEvent) => {
     e.preventDefault();
@@ -88,12 +97,87 @@ export function Attendance() {
     }
   };
 
-  const filteredAttendance = attendance.filter(record => {
-    const emp = employees.find(e => e.id === record.employeeId);
-    const matchesSearch = emp && (emp.name.includes(searchTerm) || emp.id.includes(searchTerm));
-    const matchesDate = record.date === selectedDate;
-    return matchesSearch && matchesDate;
-  });
+  const filteredAttendance = useMemo(() => {
+    return attendance.filter(record => {
+      const emp = employees.find(e => e.id === record.employeeId);
+      const matchesSearch = emp && (emp.name.includes(searchTerm) || emp.id.includes(searchTerm));
+      const matchesDate = record.date === selectedDate;
+      const matchesStatus = filters.status === 'الكل' || record.status === filters.status;
+      return matchesSearch && matchesDate && matchesStatus;
+    });
+  }, [attendance, employees, searchTerm, selectedDate, filters]);
+
+  const handleExport = () => {
+    const exportData = filteredAttendance.map(record => {
+      const emp = employees.find(e => e.id === record.employeeId);
+      return {
+        'معرف الموظف': record.employeeId,
+        'اسم الموظف': emp ? emp.name : 'غير معروف',
+        'التاريخ': record.date,
+        'الحالة': record.status,
+        'وقت الحضور': record.checkIn || '',
+        'وقت الانصراف': record.checkOut || ''
+      };
+    });
+
+    const ws = XLSX.utils.json_to_sheet(exportData);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "الحضور والانصراف");
+    XLSX.writeFile(wb, `attendance_export_${selectedDate}.xlsx`);
+  };
+
+  const handleImport = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = (evt) => {
+      try {
+        const bstr = evt.target?.result;
+        const wb = XLSX.read(bstr, { type: 'binary' });
+        const wsname = wb.SheetNames[0];
+        const ws = wb.Sheets[wsname];
+        const data = XLSX.utils.sheet_to_json(ws);
+
+        let importedCount = 0;
+        data.forEach((row: any) => {
+          const empId = row['معرف الموظف'];
+          const date = row['التاريخ'];
+          
+          if (empId && date) {
+            const emp = employees.find(e => e.id === empId);
+            if (emp) {
+              // Check if record already exists
+              const existingRecord = attendance.find(a => a.employeeId === empId && a.date === date);
+              if (existingRecord) {
+                updateAttendance(existingRecord.id, {
+                  status: row['الحالة'] || existingRecord.status,
+                  checkIn: row['وقت الحضور'] || existingRecord.checkIn,
+                  checkOut: row['وقت الانصراف'] || existingRecord.checkOut
+                });
+              } else {
+                addAttendance({
+                  employeeId: empId,
+                  date: date,
+                  status: row['الحالة'] || 'حاضر',
+                  checkIn: row['وقت الحضور'] || '',
+                  checkOut: row['وقت الانصراف'] || ''
+                } as any);
+              }
+              importedCount++;
+            }
+          }
+        });
+
+        if (fileInputRef.current) fileInputRef.current.value = '';
+        alert(`تم استيراد/تحديث ${importedCount} سجل حضور بنجاح.`);
+      } catch (error) {
+        console.error("Error importing file:", error);
+        alert("حدث خطأ أثناء استيراد الملف. يرجى التأكد من صيغة الملف.");
+      }
+    };
+    reader.readAsBinaryString(file);
+  };
 
   const presentCount = attendance.filter(a => a.date === selectedDate && a.status === 'حاضر').length;
   const absentCount = attendance.filter(a => a.date === selectedDate && a.status === 'غائب').length;
@@ -107,15 +191,52 @@ export function Attendance() {
           <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1">متابعة سجلات الحضور اليومية للموظفين.</p>
         </div>
         <div className="flex items-center gap-2">
+          <input 
+            type="file" 
+            accept=".xlsx, .xls" 
+            className="hidden" 
+            ref={fileInputRef}
+            onChange={handleImport}
+          />
+          {canAddAttendance && (
+            <Button variant="outline" onClick={() => fileInputRef.current?.click()} className="dark:border-zinc-700 dark:text-zinc-300">
+              <Upload className="h-4 w-4 ml-2" />
+              استيراد
+            </Button>
+          )}
+          <Button variant="outline" onClick={handleExport} className="dark:border-zinc-700 dark:text-zinc-300">
+            <Download className="h-4 w-4 ml-2" />
+            تصدير
+          </Button>
           <Input 
             type="date" 
             value={selectedDate} 
             onChange={(e) => setSelectedDate(e.target.value)}
             className="w-auto bg-white dark:bg-zinc-800 dark:border-zinc-700 dark:text-white rounded-xl"
           />
-          <Button onClick={() => setIsAddModalOpen(true)} className="bg-violet-600 hover:bg-violet-700 text-white group rounded-xl shadow-lg shadow-violet-500/20">
-            <Plus className="h-4 w-4 ml-2 transition-transform duration-300 group-hover:rotate-90 group-hover:scale-125" />
-            تسجيل حضور
+          {canAddAttendance && (
+            <Button onClick={() => setIsAddModalOpen(true)} className="bg-violet-600 hover:bg-violet-700 text-white group rounded-xl shadow-lg shadow-violet-500/20">
+              <Plus className="h-4 w-4 ml-2 transition-transform duration-300 group-hover:rotate-90 group-hover:scale-125" />
+              تسجيل حضور
+            </Button>
+          )}
+        </div>
+      </div>
+
+      <div className="bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-200 dark:border-zinc-800 shadow-sm overflow-hidden mb-6">
+        <div className="p-4 flex flex-col sm:flex-row gap-4 justify-between items-center bg-zinc-50/50 dark:bg-zinc-900/50">
+          <div className="relative w-full sm:w-72">
+            <Search className="absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-zinc-400" />
+            <Input 
+              placeholder="بحث عن موظف..." 
+              className="pr-9 bg-white dark:bg-zinc-950 border-zinc-200 dark:border-zinc-800"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+            />
+          </div>
+          <Button variant="outline" onClick={() => setIsFilterModalOpen(true)} className="w-full sm:w-auto dark:border-zinc-700 dark:text-zinc-300">
+            <Filter className="h-4 w-4 ml-2" />
+            تصفية
           </Button>
         </div>
       </div>
@@ -222,27 +343,33 @@ export function Attendance() {
                     <TableCell className="text-zinc-600 dark:text-zinc-400 font-mono" dir="ltr">{record.checkIn || '-'}</TableCell>
                     <TableCell className="text-zinc-600 dark:text-zinc-400 font-mono" dir="ltr">{record.checkOut || '-'}</TableCell>
                     <TableCell>
-                      <div className="flex items-center gap-2">
-                        <Button 
-                          variant="ghost" 
-                          size="icon" 
-                          className="text-zinc-400 dark:text-zinc-500 hover:text-violet-600 dark:hover:text-violet-400 rounded-xl"
-                          onClick={() => {
-                            setEditingRecord(record);
-                            setIsEditModalOpen(true);
-                          }}
-                        >
-                          <Edit className="h-4 w-4" />
-                        </Button>
-                        <Button 
-                          variant="ghost" 
-                          size="icon" 
-                          className="text-zinc-400 dark:text-zinc-500 hover:text-rose-600 dark:hover:text-rose-400 rounded-xl"
-                          onClick={(e) => handleDeleteRecord(record.id, e)}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      </div>
+                      {(canEditAttendance || canDeleteAttendance) && (
+                        <div className="flex items-center gap-2">
+                          {canEditAttendance && (
+                            <Button 
+                              variant="ghost" 
+                              size="icon" 
+                              className="text-zinc-400 dark:text-zinc-500 hover:text-violet-600 dark:hover:text-violet-400 rounded-xl"
+                              onClick={() => {
+                                setEditingRecord(record);
+                                setIsEditModalOpen(true);
+                              }}
+                            >
+                              <Edit className="h-4 w-4" />
+                            </Button>
+                          )}
+                          {canDeleteAttendance && (
+                            <Button 
+                              variant="ghost" 
+                              size="icon" 
+                              className="text-zinc-400 dark:text-zinc-500 hover:text-rose-600 dark:hover:text-rose-400 rounded-xl"
+                              onClick={(e) => handleDeleteRecord(record.id, e)}
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          )}
+                        </div>
+                      )}
                     </TableCell>
                   </TableRow>
                 );
@@ -256,6 +383,46 @@ export function Attendance() {
           </Table>
         </CardContent>
       </Card>
+
+      {/* Filter Modal */}
+      {isFilterModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-in fade-in duration-200" dir="rtl">
+          <div className="bg-white dark:bg-zinc-900 rounded-2xl shadow-xl w-full max-w-md border border-zinc-200 dark:border-zinc-800 overflow-hidden">
+            <div className="p-6 border-b border-zinc-100 dark:border-zinc-800 flex justify-between items-center">
+              <h3 className="text-lg font-bold text-zinc-900 dark:text-white flex items-center gap-2">
+                <Filter className="h-5 w-5 text-violet-600 dark:text-violet-400" />
+                تصفية الحضور
+              </h3>
+              <button onClick={() => setIsFilterModalOpen(false)} className="text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-300">
+                <XCircle className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="p-6 space-y-4">
+              <div className="space-y-2">
+                <label className="text-sm font-medium text-zinc-700 dark:text-zinc-300">الحالة</label>
+                <select 
+                  value={filters.status}
+                  onChange={(e) => setFilters({...filters, status: e.target.value})}
+                  className="w-full h-10 px-3 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-sm focus:ring-2 focus:ring-violet-500 outline-none"
+                >
+                  <option value="الكل">الكل</option>
+                  <option value="حاضر">حاضر</option>
+                  <option value="غائب">غائب</option>
+                  <option value="متأخر">متأخر</option>
+                  <option value="إجازة">إجازة</option>
+                </select>
+              </div>
+              <div className="pt-4 flex gap-3">
+                <Button onClick={() => setIsFilterModalOpen(false)} className="flex-1 bg-violet-600 hover:bg-violet-700 text-white rounded-xl">تطبيق الفلاتر</Button>
+                <Button onClick={() => {
+                  setFilters({ status: 'الكل' });
+                  setIsFilterModalOpen(false);
+                }} variant="outline" className="flex-1 rounded-xl">إعادة ضبط</Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Add Record Modal */}
       {isAddModalOpen && (

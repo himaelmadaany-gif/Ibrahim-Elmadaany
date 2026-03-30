@@ -1,13 +1,59 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
+import { db, auth } from '@/firebase';
+import { collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, getDocs, getDoc, writeBatch } from 'firebase/firestore';
+import { onAuthStateChanged, signOut } from 'firebase/auth';
 
 // --- Types ---
-export type UserRole = 'Admin' | 'HR' | 'Manager' | 'Employee';
+export type UserRole = 'Admin' | 'HR' | 'Manager' | 'Employee' | 'Pending';
+
+export const AVAILABLE_MODULES = [
+  { id: 'dashboard', label: 'لوحة القيادة', actions: ['view', 'add', 'edit', 'delete'] },
+  { id: 'organization', label: 'الهيكل التنظيمي', actions: ['view', 'add', 'edit', 'delete'] },
+  { id: 'employees', label: 'شؤون الموظفين', actions: ['view', 'add', 'edit', 'delete'] },
+  { id: 'recruitment', label: 'التوظيف الذكي', actions: ['view', 'add', 'edit', 'delete'] },
+  { id: 'contracts', label: 'إدارة العقود', actions: ['view', 'add', 'edit', 'delete'] },
+  { id: 'disciplinary', label: 'المخالفات والجزاءات', actions: ['view', 'add', 'edit', 'delete'] },
+  { id: 'wellness', label: 'الصحة المهنية', actions: ['view', 'add', 'edit', 'delete'] },
+  { id: 'records', label: 'الصادر والوارد', actions: ['view', 'add', 'edit', 'delete'] },
+  { id: 'onboarding', label: 'تهيئة الموظفين', actions: ['view', 'add', 'edit', 'delete'] },
+  { id: 'attendance', label: 'الحضور والانصراف', actions: ['view', 'add', 'edit', 'delete'] },
+  { id: 'timesheets', label: 'سجل ساعات العمل', actions: ['view', 'add', 'edit', 'delete'] },
+  { id: 'leave', label: 'الإجازات', actions: ['view', 'add', 'edit', 'delete'] },
+  { id: 'performance', label: 'إدارة الأداء', actions: ['view', 'add', 'edit', 'delete'] },
+  { id: 'training', label: 'التدريب والتطوير', actions: ['view', 'add', 'edit', 'delete'] },
+  { id: 'templates', label: 'نماذج العمل', actions: ['view', 'add', 'edit', 'delete'] },
+  { id: 'settings', label: 'الإعدادات', actions: ['view', 'add', 'edit', 'delete'] },
+];
+
+export const getDefaultPermissions = (role: UserRole): string[] => {
+  if (role === 'Admin') {
+    return AVAILABLE_MODULES.flatMap(m => m.actions.map(a => `${m.id}.${a}`));
+  }
+  if (role === 'HR' || role === 'Manager') {
+    const modules = ['dashboard', 'organization', 'employees', 'recruitment', 'contracts', 'disciplinary', 'wellness', 'records', 'onboarding', 'attendance', 'timesheets', 'leave', 'performance', 'training', 'templates'];
+    return AVAILABLE_MODULES.filter(m => modules.includes(m.id)).flatMap(m => m.actions.map(a => `${m.id}.${a}`));
+  }
+  if (role === 'Employee') {
+    return [
+      'dashboard.view',
+      'organization.view',
+      'attendance.view', 'attendance.add',
+      'timesheets.view', 'timesheets.add',
+      'leave.view', 'leave.add',
+      'performance.view',
+      'training.view',
+      'templates.view'
+    ];
+  }
+  return [];
+};
 
 export interface User {
   id: string;
   name: string;
   email: string;
   role: UserRole;
+  permissions?: string[];
 }
 
 export interface CustodyItem {
@@ -31,12 +77,16 @@ export interface Employee {
   country: string;
   city: string;
   dob: string;
-  salary: number;
+  salary?: number;
   bankAccount: string;
   contractType: 'سنوي' | 'متعاون' | 'متعاون مؤقت' | 'عمالة أجنبية' | 'متدرب';
   contractEndDate: string;
   managerId?: string;
   custody?: CustodyItem[];
+  overtimeMonthly?: number;
+  overtimeYearly?: number;
+  stressScore?: number;
+  violationsCount?: number;
 }
 
 export interface PerformanceReview {
@@ -100,8 +150,95 @@ export interface LeaveRequest {
   status: 'قيد الانتظار' | 'معتمدة' | 'مرفوضة' | 'مكتملة';
 }
 
+export interface DocumentTemplate {
+  id: string;
+  title: string;
+  description: string;
+  category: string;
+  fileData: string; // Base64 encoded file data
+  fileName: string;
+  uploadDate: string;
+  uploadedBy: string;
+}
+
+export interface Contract {
+  id: string;
+  employeeId: string;
+  employeeName: string;
+  type: string;
+  startDate: string;
+  endDate: string;
+  status: string;
+  signed: boolean;
+}
+
+export interface Violation {
+  id: string;
+  employeeId: string;
+  employeeName: string;
+  date: string;
+  type: string;
+  points: number;
+  status: string;
+  impact: string;
+}
+
+export interface Job {
+  id: string;
+  title: string;
+  department: string;
+  status: string;
+  requiredSkills: string[];
+}
+
+export interface Candidate {
+  id: string;
+  jobId: string;
+  name: string;
+  role: string;
+  matchScore: number;
+  status: string;
+  skills: string[];
+  missingSkills: string[];
+  aiSummary: string;
+  appliedDate?: string;
+  resumeUrl?: string;
+}
+
+export interface CompanyRecord {
+  id: string;
+  type: 'incoming' | 'outgoing';
+  referenceNumber: string;
+  date: string;
+  entityName: string;
+  subject: string;
+  status: 'قيد المعالجة' | 'مكتمل' | 'مؤرشف' | 'ملغى';
+  priority: 'عادي' | 'هام' | 'عاجل';
+  notes?: string;
+  attachments?: string[];
+  createdAt: string;
+}
+
+export interface Timesheet {
+  id: string;
+  employeeId: string;
+  employeeName: string;
+  jobTitle: string;
+  month: string; // YYYY-MM
+  workingDays: number;
+  absenceDays: number;
+  holidayDays: number;
+  leaveDays: number;
+  earlyLeaveHours: number;
+  delayHours: number;
+  overtimeHours: number;
+  netOvertimeHours: number;
+  notes?: string;
+}
+
 interface AppContextType {
   currentUser: User | null;
+  isAuthReady: boolean;
   login: (user: User) => void;
   logout: () => void;
   
@@ -142,6 +279,30 @@ interface AppContextType {
   updateCourse: (id: string, course: Partial<TrainingCourse>) => void;
   deleteCourse: (id: string) => void;
 
+  templates: DocumentTemplate[];
+  addTemplate: (template: Omit<DocumentTemplate, 'id'>) => void;
+  deleteTemplate: (id: string) => void;
+
+  contracts: Contract[];
+  addContract: (contract: Omit<Contract, 'id'>) => void;
+  updateContract: (id: string, contract: Partial<Contract>) => void;
+  deleteContract: (id: string) => void;
+
+  violations: Violation[];
+  addViolation: (violation: Omit<Violation, 'id'>) => void;
+  updateViolation: (id: string, violation: Partial<Violation>) => void;
+  deleteViolation: (id: string) => void;
+
+  jobs: Job[];
+  addJob: (job: Omit<Job, 'id'>) => void;
+  updateJob: (id: string, job: Partial<Job>) => void;
+  deleteJob: (id: string) => void;
+
+  candidates: Candidate[];
+  addCandidate: (candidate: Omit<Candidate, 'id'>) => void;
+  updateCandidate: (id: string, candidate: Partial<Candidate>) => void;
+  deleteCandidate: (id: string) => void;
+
   tasks: Task[];
   addTask: (task: Omit<Task, 'id' | 'completed'>) => void;
   updateTask: (id: string, task: Partial<Task>) => void;
@@ -160,14 +321,26 @@ interface AppContextType {
   updateDashboardWidgets: (widgets: DashboardWidget[]) => void;
 
   registeredUsers: User[];
-  registerUser: (user: Omit<User, 'id'>) => User;
+  registerUser: (user: Omit<User, 'id'>) => Promise<User>;
   updateUserRole: (id: string, role: UserRole) => void;
+  updateUserPermissions: (id: string, permissions: string[]) => void;
+  hasPermission: (module: string, action?: 'view' | 'add' | 'edit' | 'delete') => boolean;
   deleteUser: (id: string) => void;
 
   onboardingTasks: OnboardingTask[];
   addOnboardingTask: (task: Omit<OnboardingTask, 'id'>) => void;
   updateOnboardingTask: (id: string, task: Partial<OnboardingTask>) => void;
   deleteOnboardingTask: (id: string) => void;
+
+  companyRecords: CompanyRecord[];
+  addCompanyRecord: (record: Omit<CompanyRecord, 'id' | 'createdAt'>) => void;
+  updateCompanyRecord: (id: string, record: Partial<CompanyRecord>) => void;
+  deleteCompanyRecord: (id: string) => void;
+
+  timesheets: Timesheet[];
+  addTimesheet: (timesheet: Omit<Timesheet, 'id'>) => void;
+  updateTimesheet: (id: string, timesheet: Partial<Timesheet>) => void;
+  deleteTimesheet: (id: string) => void;
 }
 
 export interface DashboardWidget {
@@ -207,55 +380,14 @@ export interface OnboardingTask {
 }
 
 // --- Initial Data ---
-const initialLeaveRequests: LeaveRequest[] = [
-  { id: 'LR-001', employeeId: 'EMP-001', type: 'إجازة سنوية', startDate: '2023-11-01', endDate: '2023-11-10', days: 10, status: 'معتمدة' },
-  { id: 'LR-002', employeeId: 'EMP-002', type: 'إجازة مرضية', startDate: '2023-10-15', endDate: '2023-10-16', days: 2, status: 'مكتملة' },
-  { id: 'LR-003', employeeId: 'EMP-003', type: 'إجازة سنوية', startDate: '2023-12-20', endDate: '2023-12-31', days: 12, status: 'قيد الانتظار' },
-  { id: 'LR-004', employeeId: 'EMP-004', type: 'إجازة بدون راتب', startDate: '2023-11-05', endDate: '2023-11-07', days: 3, status: 'مرفوضة' },
-];
+const initialLeaveRequests: LeaveRequest[] = [];
+const initialCourses: TrainingCourse[] = [];
 
-const initialCourses: TrainingCourse[] = [
-  { id: 'TRN-1', title: 'مهارات القيادة الفعالة', instructor: 'د. أحمد سالم', startDate: '2025-03-15', endDate: '2025-03-20', status: 'قادم', enrolled: 15, maxCapacity: 20 },
-  { id: 'TRN-2', title: 'أساسيات الأمن السيبراني', instructor: 'م. خالد علي', startDate: '2025-02-10', endDate: '2025-02-15', status: 'مكتمل', enrolled: 25, maxCapacity: 30 },
-  { id: 'TRN-3', title: 'التواصل الفعال في بيئة العمل', instructor: 'أ. سارة محمد', startDate: '2025-04-01', endDate: '2025-04-05', status: 'مفتوح للتسجيل', enrolled: 8, maxCapacity: 15 },
-];
-
-const initialEmployees: Employee[] = [
-  { id: 'EMP-001', name: 'أحمد خالد', role: 'مهندس برمجيات أول', department: 'الهندسة', status: 'نشط', joinDate: '2021-03-15', email: 'ahmed.k@company.com', phone: '+966 50 123 4567', nationality: 'سعودي', country: 'السعودية', city: 'الرياض', dob: '1990-05-12', salary: 12000, bankAccount: 'SA12345678901234567890', contractType: 'سنوي', contractEndDate: '2030-01-01', custody: [{ id: 'CUST-1', type: 'لابتوب', description: 'MacBook Pro M2', dateAssigned: '2021-03-16', status: 'active' }, { id: 'CUST-2', type: 'شاشة', description: 'Dell 27 inch', dateAssigned: '2021-03-16', status: 'active' }] },
-  { id: 'EMP-002', name: 'سارة العتيبي', role: 'مدير التسويق', department: 'التسويق', status: 'نشط', joinDate: '2020-11-01', email: 'sara.o@company.com', phone: '+966 55 987 6543', nationality: 'سعودية', country: 'السعودية', city: 'جدة', dob: '1988-11-20', salary: 15000, bankAccount: 'SA09876543210987654321', contractType: 'سنوي', contractEndDate: '2026-11-01', custody: [{ id: 'CUST-3', type: 'هاتف ذكي', description: 'iPhone 14 Pro', dateAssigned: '2022-01-10', status: 'active' }] },
-  { id: 'EMP-003', name: 'محمد علي', role: 'مسؤول مبيعات', department: 'المبيعات', status: 'في إجازة', joinDate: '2022-01-10', email: 'mohammed.a@company.com', phone: '+966 54 321 0987', nationality: 'مصري', country: 'مصر', city: 'القاهرة', dob: '1992-03-15', salary: 8000, bankAccount: 'SA11223344556677889900', contractType: 'عمالة أجنبية', contractEndDate: '2026-03-10', custody: [{ id: 'CUST-4', type: 'سيارة', description: 'Toyota Camry 2023', dateAssigned: '2022-02-01', status: 'active' }] },
-  { id: 'EMP-004', name: 'نورة سعد', role: 'أخصائي موارد بشرية', department: 'الموارد البشرية', status: 'نشط', joinDate: '2023-05-20', email: 'noura.s@company.com', phone: '+966 56 789 0123', nationality: 'سعودية', country: 'السعودية', city: 'الدمام', dob: '1995-07-08', salary: 9000, bankAccount: 'SA55443322110099887766', contractType: 'متعاون', contractEndDate: '2026-05-20', custody: [] },
-  { id: 'EMP-005', name: 'عمر يوسف', role: 'محلل مالي', department: 'المالية', status: 'نشط', joinDate: '2019-08-05', email: 'omar.y@company.com', phone: '+966 59 456 7890', nationality: 'أردني', country: 'الأردن', city: 'عمان', dob: '1985-12-01', salary: 14000, bankAccount: 'SA99887766554433221100', contractType: 'سنوي', contractEndDate: '2030-01-01', custody: [{ id: 'CUST-5', type: 'لابتوب', description: 'ThinkPad T14', dateAssigned: '2019-08-10', status: 'active' }] },
-  { id: 'EMP-006', name: 'خالد منصور', role: 'مصمم واجهات', department: 'الهندسة', status: 'مستقيل', joinDate: '2022-05-10', email: 'khaled.m@company.com', phone: '+966 51 222 3333', nationality: 'سعودي', country: 'السعودية', city: 'الرياض', dob: '1993-09-15', salary: 11000, bankAccount: 'SA22334455667788990011', contractType: 'سنوي', contractEndDate: '2024-05-10', custody: [{ id: 'CUST-6', type: 'لابتوب', description: 'MacBook Pro M1', dateAssigned: '2022-05-12', status: 'returned' }] },
-];
-
-const initialDepartments: Department[] = [
-  { id: 'DEP-1', name: 'الهندسة', managerId: 'EMP-001' },
-  { id: 'DEP-2', name: 'التسويق', managerId: 'EMP-002' },
-  { id: 'DEP-3', name: 'المبيعات' },
-  { id: 'DEP-4', name: 'الموارد البشرية' },
-  { id: 'DEP-5', name: 'المالية' },
-];
-
-const initialLeaveBalances: LeaveBalance[] = [
-  { employeeId: 'EMP-001', annual: 15, sick: 10, unpaid: 0 },
-  { employeeId: 'EMP-002', annual: 22, sick: 14, unpaid: 0 },
-  { employeeId: 'EMP-003', annual: 8, sick: 5, unpaid: 3 },
-  { employeeId: 'EMP-004', annual: 18, sick: 12, unpaid: 0 },
-  { employeeId: 'EMP-005', annual: 30, sick: 15, unpaid: 0 },
-];
-
-const initialReviews: PerformanceReview[] = [
-  { id: 'REV-1', employeeId: 'EMP-001', year: '2025', quarter: 'Q4', rating: 'ممتاز', score: 95, comments: 'أداء استثنائي.' },
-  { id: 'REV-2', employeeId: 'EMP-002', year: '2025', quarter: 'Q4', rating: 'جيد جداً', score: 88, comments: 'تطور ملحوظ.' },
-];
-
-const initialScales: SalaryScale[] = [
-  { id: 'SCL-1', role: 'مهندس برمجيات أول', minSalary: 10000, maxSalary: 18000, baseSalary: 12000 },
-  { id: 'SCL-2', role: 'مدير التسويق', minSalary: 12000, maxSalary: 22000, baseSalary: 15000 },
-  { id: 'SCL-3', role: 'مسؤول مبيعات', minSalary: 5000, maxSalary: 12000, baseSalary: 8000 },
-];
-
+const initialEmployees: Employee[] = [];
+const initialDepartments: Department[] = [];
+const initialLeaveBalances: LeaveBalance[] = [];
+const initialReviews: PerformanceReview[] = [];
+const initialScales: SalaryScale[] = [];
 const initialDashboardWidgets: DashboardWidget[] = [
   { id: 'alerts', title: 'التنبيهات وتوصيات الذكاء الاصطناعي', visible: true, accentColor: 'amber' },
   { id: 'kpis', title: 'مؤشرات الأداء الرئيسية (KPIs)', visible: true, accentColor: 'indigo' },
@@ -264,56 +396,56 @@ const initialDashboardWidgets: DashboardWidget[] = [
   { id: 'departments', title: 'توزيع الموظفين حسب الإدارة', visible: true, accentColor: 'emerald' },
   { id: 'nationalities', title: 'توزيع الجنسيات', visible: true, accentColor: 'blue' },
   { id: 'performance', title: 'توزيع الأداء', visible: true, accentColor: 'violet' },
+  { id: 'monthlyReport', title: 'التقرير الشهري', visible: true, accentColor: 'teal' },
+  { id: 'overtime', title: 'تحليل الساعات الإضافية', visible: true, accentColor: 'orange' },
 ];
-
-const initialTasks: Task[] = [
-  { id: 'T-1', title: 'مراجعة قائمة الموظفين وتحديث الحالات', description: 'يرجى مراجعة قائمة الموظفين الحالية وتحديث حالاتهم لضمان دقة التقارير.', priority: 'عالية', dueDate: '2025-03-01', completed: false, link: '/employees' },
-  { id: 'T-2', title: 'اعتماد طلبات الإجازة المعلقة', description: 'يوجد طلبات إجازة بانتظار موافقة مدير الموارد البشرية.', priority: 'متوسطة', dueDate: '2025-03-02', completed: false, link: '/leave' },
-  { id: 'T-3', title: 'إكمال تقييم الأداء للربع الأول', description: 'تذكير لجميع مديري الأقسام بإكمال نماذج تقييم الأداء لفرقهم.', priority: 'عالية', dueDate: '2025-03-05', completed: false, link: '/performance' },
-];
-
-const initialNotifications: Notification[] = [
-  { id: 'N-1', title: 'طلب إجازة جديد', message: 'قام أحمد خالد بتقديم طلب إجازة سنوية.', type: 'info', date: new Date().toISOString(), read: false },
-  { id: 'N-2', title: 'عقد ينتهي قريباً', message: 'عقد الموظفة سارة العتيبي ينتهي خلال 30 يوماً.', type: 'warning', date: new Date().toISOString(), read: false },
-];
-
-const initialOnboardingTasks: OnboardingTask[] = [
-  { id: 'OB-1', employeeId: 'EMP-001', title: 'إعداد البريد الإلكتروني', description: 'إنشاء حساب البريد الإلكتروني الرسمي للموظف', assignedTo: 'تقنية المعلومات', status: 'مكتمل', dueDate: '2023-01-15' },
-  { id: 'OB-2', employeeId: 'EMP-001', title: 'تسليم جهاز الحاسب', description: 'تجهيز وتسليم اللابتوب وملحقاته', assignedTo: 'تقنية المعلومات', status: 'مكتمل', dueDate: '2023-01-15' },
-  { id: 'OB-3', employeeId: 'EMP-002', title: 'توقيع العقد', description: 'توقيع عقد العمل النهائي واستلام نسخة منه', assignedTo: 'الموارد البشرية', status: 'مكتمل', dueDate: '2023-03-01' },
-];
-
-const initialAttendance: AttendanceRecord[] = [
-  { id: 'A-1', employeeId: 'EMP-001', date: new Date().toISOString().split('T')[0], status: 'حاضر', checkIn: '08:00', checkOut: '17:00' },
-  { id: 'A-2', employeeId: 'EMP-002', date: new Date().toISOString().split('T')[0], status: 'حاضر', checkIn: '08:15', checkOut: '17:15' },
-  { id: 'A-3', employeeId: 'EMP-004', date: new Date().toISOString().split('T')[0], status: 'حاضر', checkIn: '08:30', checkOut: '17:30' },
-  { id: 'A-4', employeeId: 'EMP-005', date: new Date().toISOString().split('T')[0], status: 'متأخر', checkIn: '09:30', checkOut: '18:30' },
-];
+const initialTasks: Task[] = [];
+const initialNotifications: Notification[] = [];
+const initialOnboardingTasks: OnboardingTask[] = [];
+const initialAttendance: AttendanceRecord[] = [];
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [isAuthReady, setIsAuthReady] = useState(false);
   
-  // Helper to load from localStorage
+  // Helper to load from localStorage for theme and widgets (local preferences)
   const loadFromStorage = (key: string, defaultValue: any) => {
     const stored = localStorage.getItem(key);
     return stored ? JSON.parse(stored) : defaultValue;
   };
 
-  const [employees, setEmployees] = useState<Employee[]>(() => loadFromStorage('hr_employees', initialEmployees));
-  const [performanceReviews, setPerformanceReviews] = useState<PerformanceReview[]>(() => loadFromStorage('hr_reviews', initialReviews));
-  const [salaryScales, setSalaryScales] = useState<SalaryScale[]>(() => loadFromStorage('hr_scales', initialScales));
-  const [departments, setDepartments] = useState<Department[]>(() => loadFromStorage('hr_departments', initialDepartments));
-  const [attendance, setAttendance] = useState<AttendanceRecord[]>(() => loadFromStorage('hr_attendance', initialAttendance));
-  const [leaveBalances, setLeaveBalances] = useState<LeaveBalance[]>(() => loadFromStorage('hr_leave_balances', initialLeaveBalances));
-  const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>(() => loadFromStorage('hr_leave_requests', initialLeaveRequests));
-  const [courses, setCourses] = useState<TrainingCourse[]>(() => loadFromStorage('hr_courses', initialCourses));
-  const [dashboardWidgets, setDashboardWidgets] = useState<DashboardWidget[]>(() => loadFromStorage('hr_dashboard_widgets', initialDashboardWidgets));
-  const [tasks, setTasks] = useState<Task[]>(() => loadFromStorage('hr_tasks', initialTasks));
-  const [onboardingTasks, setOnboardingTasks] = useState<OnboardingTask[]>(() => loadFromStorage('hr_onboarding_tasks', initialOnboardingTasks));
-  const [notifications, setNotifications] = useState<Notification[]>(() => loadFromStorage('hr_notifications', initialNotifications));
-  const [registeredUsers, setRegisteredUsers] = useState<User[]>(() => loadFromStorage('hr_registered_users', []));
+  const [employees, setEmployees] = useState<Employee[]>([]);
+  const [performanceReviews, setPerformanceReviews] = useState<PerformanceReview[]>([]);
+  const [salaryScales, setSalaryScales] = useState<SalaryScale[]>([]);
+  const [departments, setDepartments] = useState<Department[]>([]);
+  const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
+  const [leaveBalances, setLeaveBalances] = useState<LeaveBalance[]>([]);
+  const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>([]);
+  const [courses, setCourses] = useState<TrainingCourse[]>([]);
+  const [templates, setTemplates] = useState<DocumentTemplate[]>([]);
+  const [contracts, setContracts] = useState<Contract[]>([]);
+  const [violations, setViolations] = useState<Violation[]>([]);
+  const [jobs, setJobs] = useState<Job[]>([]);
+  const [candidates, setCandidates] = useState<Candidate[]>([]);
+  const [dashboardWidgets, setDashboardWidgets] = useState<DashboardWidget[]>(() => {
+    const stored = loadFromStorage('hr_dashboard_widgets', initialDashboardWidgets);
+    // Merge stored widgets with initial widgets to ensure new widgets are included
+    const merged = [...stored];
+    initialDashboardWidgets.forEach(initialWidget => {
+      if (!merged.find(w => w.id === initialWidget.id)) {
+        merged.push(initialWidget);
+      }
+    });
+    return merged;
+  });
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [onboardingTasks, setOnboardingTasks] = useState<OnboardingTask[]>([]);
+  const [companyRecords, setCompanyRecords] = useState<CompanyRecord[]>([]);
+  const [timesheets, setTimesheets] = useState<Timesheet[]>([]);
+  const [notifications, setNotifications] = useState<Notification[]>([]);
+  const [registeredUsers, setRegisteredUsers] = useState<User[]>([]);
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     const stored = localStorage.getItem('hr_theme');
     if (stored) {
@@ -326,7 +458,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
   });
 
-  // Persistence effects
+  // Persistence effects for local preferences
   useEffect(() => { localStorage.setItem('hr_theme', JSON.stringify(theme)); }, [theme]);
   useEffect(() => {
     if (theme === 'dark') {
@@ -335,21 +467,153 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       document.documentElement.classList.remove('dark');
     }
   }, [theme]);
-  useEffect(() => { localStorage.setItem('hr_employees', JSON.stringify(employees)); }, [employees]);
-  useEffect(() => { localStorage.setItem('hr_reviews', JSON.stringify(performanceReviews)); }, [performanceReviews]);
-  useEffect(() => { localStorage.setItem('hr_scales', JSON.stringify(salaryScales)); }, [salaryScales]);
-  useEffect(() => { localStorage.setItem('hr_departments', JSON.stringify(departments)); }, [departments]);
-  useEffect(() => { localStorage.setItem('hr_attendance', JSON.stringify(attendance)); }, [attendance]);
-  useEffect(() => { localStorage.setItem('hr_leave_balances', JSON.stringify(leaveBalances)); }, [leaveBalances]);
-  useEffect(() => { localStorage.setItem('hr_leave_requests', JSON.stringify(leaveRequests)); }, [leaveRequests]);
-  useEffect(() => { localStorage.setItem('hr_courses', JSON.stringify(courses)); }, [courses]);
   useEffect(() => { localStorage.setItem('hr_dashboard_widgets', JSON.stringify(dashboardWidgets)); }, [dashboardWidgets]);
-  useEffect(() => { localStorage.setItem('hr_tasks', JSON.stringify(tasks)); }, [tasks]);
-  useEffect(() => { localStorage.setItem('hr_onboarding_tasks', JSON.stringify(onboardingTasks)); }, [onboardingTasks]);
-  useEffect(() => { localStorage.setItem('hr_notifications', JSON.stringify(notifications)); }, [notifications]);
-  useEffect(() => { localStorage.setItem('hr_registered_users', JSON.stringify(registeredUsers)); }, [registeredUsers]);
 
-  // Check local storage for user on mount
+  // Firebase Auth State
+  useEffect(() => {
+    let unsubUserDoc: (() => void) | undefined;
+
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      if (user) {
+        try {
+          unsubUserDoc = onSnapshot(doc(db, 'users', user.uid), (userDoc) => {
+            if (userDoc.exists()) {
+              const userData = userDoc.data() as User;
+              setCurrentUser(userData);
+              localStorage.setItem('hr_user', JSON.stringify(userData));
+            }
+            setIsAuthReady(true);
+          }, (error) => {
+            console.error("Error fetching user data:", error);
+            setIsAuthReady(true);
+          });
+        } catch (error) {
+          console.error("Error setting up user snapshot:", error);
+          setIsAuthReady(true);
+        }
+      } else {
+        if (unsubUserDoc) unsubUserDoc();
+        setCurrentUser(null);
+        localStorage.removeItem('hr_user');
+        setIsAuthReady(true);
+      }
+    });
+    return () => {
+      unsubscribe();
+      if (unsubUserDoc) unsubUserDoc();
+    };
+  }, []);
+
+  // Firebase Realtime Subscriptions
+  useEffect(() => {
+    if (!isAuthReady || !currentUser || currentUser.role === 'Pending') return;
+
+    const unsubs: (() => void)[] = [];
+
+    if (hasPermission('employees')) {
+      unsubs.push(onSnapshot(collection(db, 'employees'), (snapshot) => {
+        setEmployees(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as Employee)));
+      }));
+      unsubs.push(onSnapshot(collection(db, 'salaryScales'), (snapshot) => {
+        setSalaryScales(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as SalaryScale)));
+      }));
+    }
+
+    if (hasPermission('performance')) {
+      unsubs.push(onSnapshot(collection(db, 'performanceReviews'), (snapshot) => {
+        setPerformanceReviews(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as PerformanceReview)));
+      }));
+    }
+
+    if (hasPermission('organization')) {
+      unsubs.push(onSnapshot(collection(db, 'departments'), (snapshot) => {
+        setDepartments(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as Department)));
+      }));
+    }
+
+    if (hasPermission('attendance')) {
+      unsubs.push(onSnapshot(collection(db, 'attendance'), (snapshot) => {
+        setAttendance(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as AttendanceRecord)));
+      }));
+    }
+
+    if (hasPermission('leave')) {
+      unsubs.push(onSnapshot(collection(db, 'leaveBalances'), (snapshot) => {
+        setLeaveBalances(snapshot.docs.map(doc => ({ ...doc.data(), employeeId: doc.id } as unknown as LeaveBalance)));
+      }));
+      unsubs.push(onSnapshot(collection(db, 'leaveRequests'), (snapshot) => {
+        setLeaveRequests(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as LeaveRequest)));
+      }));
+    }
+
+    if (hasPermission('training')) {
+      unsubs.push(onSnapshot(collection(db, 'courses'), (snapshot) => {
+        setCourses(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as TrainingCourse)));
+      }));
+    }
+
+    if (hasPermission('templates')) {
+      unsubs.push(onSnapshot(collection(db, 'templates'), (snapshot) => {
+        setTemplates(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as DocumentTemplate)));
+      }));
+    }
+
+    if (hasPermission('onboarding')) {
+      unsubs.push(onSnapshot(collection(db, 'onboardingTasks'), (snapshot) => {
+        setOnboardingTasks(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as OnboardingTask)));
+      }));
+    }
+
+    if (hasPermission('records')) {
+      unsubs.push(onSnapshot(collection(db, 'companyRecords'), (snapshot) => {
+        setCompanyRecords(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as CompanyRecord)));
+      }));
+    }
+
+    if (hasPermission('timesheets')) {
+      unsubs.push(onSnapshot(collection(db, 'timesheets'), (snapshot) => {
+        setTimesheets(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as Timesheet)));
+      }));
+    }
+
+    if (hasPermission('contracts')) {
+      unsubs.push(onSnapshot(collection(db, 'contracts'), (snapshot) => {
+        setContracts(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as Contract)));
+      }));
+    }
+
+    if (hasPermission('disciplinary')) {
+      unsubs.push(onSnapshot(collection(db, 'violations'), (snapshot) => {
+        setViolations(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as Violation)));
+      }));
+    }
+
+    if (hasPermission('recruitment')) {
+      unsubs.push(onSnapshot(collection(db, 'jobs'), (snapshot) => {
+        setJobs(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as Job)));
+      }));
+      unsubs.push(onSnapshot(collection(db, 'candidates'), (snapshot) => {
+        setCandidates(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as Candidate)));
+      }));
+    }
+
+    // Always subscribe to tasks, notifications, and users for approved users
+    unsubs.push(onSnapshot(collection(db, 'tasks'), (snapshot) => {
+      setTasks(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as Task)));
+    }));
+    unsubs.push(onSnapshot(collection(db, 'notifications'), (snapshot) => {
+      setNotifications(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as Notification)));
+    }));
+    unsubs.push(onSnapshot(collection(db, 'users'), (snapshot) => {
+      setRegisteredUsers(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as User)));
+    }));
+
+    return () => {
+      unsubs.forEach(unsub => unsub());
+    };
+  }, [isAuthReady, currentUser]);
+
+  // Check local storage for user on mount (fallback for initial load)
   useEffect(() => {
     const storedUser = localStorage.getItem('hr_user');
     if (storedUser) {
@@ -360,143 +624,210 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const login = (user: User) => {
     setCurrentUser(user);
     localStorage.setItem('hr_user', JSON.stringify(user));
+    // Save to Firestore
+    setDoc(doc(db, 'users', user.id), user, { merge: true });
   };
 
-  const logout = () => {
+  const logout = async () => {
+    await signOut(auth);
     setCurrentUser(null);
     localStorage.removeItem('hr_user');
   };
 
-  const addEmployee = (emp: Omit<Employee, 'id'>) => {
+  const addEmployee = async (emp: Omit<Employee, 'id'>) => {
     const newId = `EMP-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
-    setEmployees([{ ...emp, id: newId }, ...employees]);
-    // Initialize leave balance for new employee
-    setLeaveBalances([...leaveBalances, { employeeId: newId, annual: 30, sick: 15, unpaid: 0 }]);
+    await setDoc(doc(db, 'employees', newId), { ...emp, id: newId });
+    await setDoc(doc(db, 'leaveBalances', newId), { employeeId: newId, annual: 30, sick: 15, unpaid: 0 });
   };
 
-  const addEmployees = (emps: Omit<Employee, 'id'>[]) => {
-    const newLeaveBalances: LeaveBalance[] = [];
-    const newEmployees = emps.map((emp, index) => {
+  const addEmployees = async (emps: Omit<Employee, 'id'>[]) => {
+    const batch = writeBatch(db);
+    emps.forEach((emp, index) => {
       const newId = `EMP-${Date.now()}-${index}-${Math.floor(Math.random() * 1000)}`;
-      newLeaveBalances.push({ employeeId: newId, annual: 30, sick: 15, unpaid: 0 });
-      return { ...emp, id: newId };
+      batch.set(doc(db, 'employees', newId), { ...emp, id: newId });
+      batch.set(doc(db, 'leaveBalances', newId), { employeeId: newId, annual: 30, sick: 15, unpaid: 0 });
     });
-    setEmployees([...newEmployees, ...employees]);
-    setLeaveBalances([...newLeaveBalances, ...leaveBalances]);
+    await batch.commit();
   };
 
-  const updateEmployee = (id: string, updatedData: Partial<Employee>) => {
-    setEmployees(employees.map(emp => emp.id === id ? { ...emp, ...updatedData } : emp));
+  const updateEmployee = async (id: string, updatedData: Partial<Employee>) => {
+    await updateDoc(doc(db, 'employees', id), updatedData);
   };
 
-  const deleteEmployee = (id: string) => {
-    setEmployees(employees.filter(emp => emp.id !== id));
-    setLeaveBalances(leaveBalances.filter(bal => bal.employeeId !== id));
+  const deleteEmployee = async (id: string) => {
+    await deleteDoc(doc(db, 'employees', id));
+    await deleteDoc(doc(db, 'leaveBalances', id));
   };
 
-  const addDepartment = (dept: Omit<Department, 'id'>) => {
+  const addDepartment = async (dept: Omit<Department, 'id'>) => {
     const newId = `DEP-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
-    setDepartments([...departments, { ...dept, id: newId }]);
+    await setDoc(doc(db, 'departments', newId), { ...dept, id: newId });
   };
 
-  const updateDepartment = (id: string, dept: Partial<Department>) => {
-    setDepartments(departments.map(d => d.id === id ? { ...d, ...dept } : d));
+  const updateDepartment = async (id: string, dept: Partial<Department>) => {
+    await updateDoc(doc(db, 'departments', id), dept);
   };
 
-  const deleteDepartment = (id: string) => {
-    setDepartments(departments.filter(d => d.id !== id));
+  const deleteDepartment = async (id: string) => {
+    await deleteDoc(doc(db, 'departments', id));
   };
 
-  const addReview = (review: Omit<PerformanceReview, 'id'>) => {
+  const addReview = async (review: Omit<PerformanceReview, 'id'>) => {
     const newId = `REV-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
-    setPerformanceReviews([{ ...review, id: newId }, ...performanceReviews]);
+    await setDoc(doc(db, 'performanceReviews', newId), { ...review, id: newId });
   };
 
-  const updateReview = (id: string, review: Partial<PerformanceReview>) => {
-    setPerformanceReviews(performanceReviews.map(r => r.id === id ? { ...r, ...review } : r));
+  const updateReview = async (id: string, review: Partial<PerformanceReview>) => {
+    await updateDoc(doc(db, 'performanceReviews', id), review);
   };
 
-  const deleteReview = (id: string) => {
-    setPerformanceReviews(performanceReviews.filter(r => r.id !== id));
+  const deleteReview = async (id: string) => {
+    await deleteDoc(doc(db, 'performanceReviews', id));
   };
 
-  const updateSalaryScale = (id: string, scale: Partial<SalaryScale>) => {
-    setSalaryScales(salaryScales.map(s => s.id === id ? { ...s, ...scale } : s));
+  const updateSalaryScale = async (id: string, scale: Partial<SalaryScale>) => {
+    await updateDoc(doc(db, 'salaryScales', id), scale);
   };
 
-  const addAttendance = (record: Omit<AttendanceRecord, 'id'>) => {
+  const addAttendance = async (record: Omit<AttendanceRecord, 'id'>) => {
     const newId = `ATT-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
-    setAttendance([{ ...record, id: newId }, ...attendance]);
+    await setDoc(doc(db, 'attendance', newId), { ...record, id: newId });
   };
 
-  const updateAttendance = (id: string, record: Partial<AttendanceRecord>) => {
-    setAttendance(attendance.map(a => a.id === id ? { ...a, ...record } : a));
+  const updateAttendance = async (id: string, record: Partial<AttendanceRecord>) => {
+    await updateDoc(doc(db, 'attendance', id), record);
   };
 
-  const deleteAttendance = (id: string) => {
-    setAttendance(attendance.filter(a => a.id !== id));
+  const deleteAttendance = async (id: string) => {
+    await deleteDoc(doc(db, 'attendance', id));
   };
 
-  const updateLeaveBalance = (employeeId: string, updates: Partial<Omit<LeaveBalance, 'employeeId'>>) => {
-    setLeaveBalances(leaveBalances.map(bal => 
-      bal.employeeId === employeeId ? { ...bal, ...updates } : bal
-    ));
+  const updateLeaveBalance = async (employeeId: string, updates: Partial<Omit<LeaveBalance, 'employeeId'>>) => {
+    await updateDoc(doc(db, 'leaveBalances', employeeId), updates);
   };
 
-  const addLeaveRequest = (req: Omit<LeaveRequest, 'id'>) => {
+  const addLeaveRequest = async (req: Omit<LeaveRequest, 'id'>) => {
     const newId = `LR-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
-    setLeaveRequests([{ ...req, id: newId }, ...leaveRequests]);
+    await setDoc(doc(db, 'leaveRequests', newId), { ...req, id: newId });
   };
 
-  const updateLeaveRequest = (id: string, req: Partial<LeaveRequest>) => {
-    setLeaveRequests(leaveRequests.map(r => r.id === id ? { ...r, ...req } : r));
+  const updateLeaveRequest = async (id: string, req: Partial<LeaveRequest>) => {
+    await updateDoc(doc(db, 'leaveRequests', id), req);
   };
 
-  const deleteLeaveRequest = (id: string) => {
-    setLeaveRequests(leaveRequests.filter(r => r.id !== id));
+  const deleteLeaveRequest = async (id: string) => {
+    await deleteDoc(doc(db, 'leaveRequests', id));
   };
 
-  const addCourse = (course: Omit<TrainingCourse, 'id'>) => {
+  const addCourse = async (course: Omit<TrainingCourse, 'id'>) => {
     const newId = `TRN-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
-    setCourses([{ ...course, id: newId }, ...courses]);
+    await setDoc(doc(db, 'courses', newId), { ...course, id: newId });
   };
 
-  const updateCourse = (id: string, course: Partial<TrainingCourse>) => {
-    setCourses(courses.map(c => c.id === id ? { ...c, ...course } : c));
+  const updateCourse = async (id: string, course: Partial<TrainingCourse>) => {
+    await updateDoc(doc(db, 'courses', id), course);
   };
 
-  const deleteCourse = (id: string) => {
-    setCourses(courses.filter(c => c.id !== id));
+  const deleteCourse = async (id: string) => {
+    await deleteDoc(doc(db, 'courses', id));
   };
 
-  const addTask = (task: Omit<Task, 'id' | 'completed'>) => {
+  const addTemplate = async (template: Omit<DocumentTemplate, 'id'>) => {
+    const newId = `TPL-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+    await setDoc(doc(db, 'templates', newId), { ...template, id: newId });
+  };
+
+  const deleteTemplate = async (id: string) => {
+    await deleteDoc(doc(db, 'templates', id));
+  };
+
+  const addContract = async (contract: Omit<Contract, 'id'>) => {
+    const newId = `C-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+    await setDoc(doc(db, 'contracts', newId), { ...contract, id: newId });
+  };
+
+  const updateContract = async (id: string, contract: Partial<Contract>) => {
+    await updateDoc(doc(db, 'contracts', id), contract);
+  };
+
+  const deleteContract = async (id: string) => {
+    await deleteDoc(doc(db, 'contracts', id));
+  };
+
+  const addViolation = async (violation: Omit<Violation, 'id'>) => {
+    const newId = `V-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+    await setDoc(doc(db, 'violations', newId), { ...violation, id: newId });
+  };
+
+  const updateViolation = async (id: string, violation: Partial<Violation>) => {
+    await updateDoc(doc(db, 'violations', id), violation);
+  };
+
+  const deleteViolation = async (id: string) => {
+    await deleteDoc(doc(db, 'violations', id));
+  };
+
+  const addJob = async (job: Omit<Job, 'id'>) => {
+    const newId = `J-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+    await setDoc(doc(db, 'jobs', newId), { ...job, id: newId });
+  };
+
+  const updateJob = async (id: string, job: Partial<Job>) => {
+    await updateDoc(doc(db, 'jobs', id), job);
+  };
+
+  const deleteJob = async (id: string) => {
+    await deleteDoc(doc(db, 'jobs', id));
+  };
+
+  const addCandidate = async (candidate: Omit<Candidate, 'id'>) => {
+    const newId = `CAN-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+    await setDoc(doc(db, 'candidates', newId), { ...candidate, id: newId });
+  };
+
+  const updateCandidate = async (id: string, candidate: Partial<Candidate>) => {
+    await updateDoc(doc(db, 'candidates', id), candidate);
+  };
+
+  const deleteCandidate = async (id: string) => {
+    await deleteDoc(doc(db, 'candidates', id));
+  };
+
+  const addTask = async (task: Omit<Task, 'id' | 'completed'>) => {
     const newId = `T-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
-    setTasks([{ ...task, id: newId, completed: false }, ...tasks]);
+    await setDoc(doc(db, 'tasks', newId), { ...task, id: newId, completed: false });
   };
 
-  const updateTask = (id: string, task: Partial<Task>) => {
-    setTasks(tasks.map(t => t.id === id ? { ...t, ...task } : t));
+  const updateTask = async (id: string, task: Partial<Task>) => {
+    await updateDoc(doc(db, 'tasks', id), task);
   };
 
-  const deleteTask = (id: string) => {
-    setTasks(tasks.filter(t => t.id !== id));
+  const deleteTask = async (id: string) => {
+    await deleteDoc(doc(db, 'tasks', id));
   };
 
-  const toggleTask = (id: string) => {
-    setTasks(tasks.map(t => t.id === id ? { ...t, completed: !t.completed } : t));
+  const toggleTask = async (id: string) => {
+    const task = tasks.find(t => t.id === id);
+    if (task) {
+      await updateDoc(doc(db, 'tasks', id), { completed: !task.completed });
+    }
   };
 
-  const addNotification = (notif: Omit<Notification, 'id' | 'date' | 'read'>) => {
+  const addNotification = async (notif: Omit<Notification, 'id' | 'date' | 'read'>) => {
     const newId = `N-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
-    setNotifications([{ ...notif, id: newId, date: new Date().toISOString(), read: false }, ...notifications]);
+    await setDoc(doc(db, 'notifications', newId), { ...notif, id: newId, date: new Date().toISOString(), read: false });
   };
 
-  const markNotificationRead = (id: string) => {
-    setNotifications(notifications.map(n => n.id === id ? { ...n, read: true } : n));
+  const markNotificationRead = async (id: string) => {
+    await updateDoc(doc(db, 'notifications', id), { read: true });
   };
 
-  const clearNotifications = () => {
-    setNotifications([]);
+  const clearNotifications = async () => {
+    const batch = writeBatch(db);
+    notifications.forEach(n => {
+      batch.delete(doc(db, 'notifications', n.id));
+    });
+    await batch.commit();
   };
 
   const toggleTheme = () => {
@@ -507,15 +838,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setDashboardWidgets(widgets);
   };
 
-  const registerUser = (user: Omit<User, 'id'>) => {
+  const registerUser = async (user: Omit<User, 'id'>) => {
     const newId = `USR-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
     const newUser: User = { ...user, id: newId };
-    setRegisteredUsers([...registeredUsers, newUser]);
+    await setDoc(doc(db, 'users', newId), newUser);
     return newUser;
   };
 
-  const updateUserRole = (id: string, role: UserRole) => {
-    setRegisteredUsers(registeredUsers.map(u => u.id === id ? { ...u, role } : u));
+  const updateUserRole = async (id: string, role: UserRole) => {
+    await updateDoc(doc(db, 'users', id), { role });
     // If the updated user is currently logged in, update their session too
     if (currentUser && currentUser.id === id) {
       const updatedUser = { ...currentUser, role };
@@ -524,26 +855,75 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const deleteUser = (id: string) => {
-    setRegisteredUsers(registeredUsers.filter(u => u.id !== id));
+  const updateUserPermissions = async (id: string, permissions: string[]) => {
+    await updateDoc(doc(db, 'users', id), { permissions });
+    if (currentUser && currentUser.id === id) {
+      const updatedUser = { ...currentUser, permissions };
+      setCurrentUser(updatedUser);
+      localStorage.setItem('hr_user', JSON.stringify(updatedUser));
+    }
   };
 
-  const addOnboardingTask = (task: Omit<OnboardingTask, 'id'>) => {
+  const hasPermission = (module: string, action: 'view' | 'add' | 'edit' | 'delete' = 'view') => {
+    if (!currentUser) return false;
+    if (currentUser.role === 'Admin') return true;
+    
+    const permString = `${module}.${action}`;
+    
+    if (currentUser.permissions) {
+      return currentUser.permissions.includes(permString) || (action === 'view' && currentUser.permissions.includes(module));
+    }
+    
+    const defaultPerms = getDefaultPermissions(currentUser.role);
+    return defaultPerms.includes(permString);
+  };
+
+  const deleteUser = async (id: string) => {
+    await deleteDoc(doc(db, 'users', id));
+  };
+
+  const addOnboardingTask = async (task: Omit<OnboardingTask, 'id'>) => {
     const newId = `OB-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
-    setOnboardingTasks([{ ...task, id: newId }, ...onboardingTasks]);
+    await setDoc(doc(db, 'onboardingTasks', newId), { ...task, id: newId });
   };
 
-  const updateOnboardingTask = (id: string, task: Partial<OnboardingTask>) => {
-    setOnboardingTasks(onboardingTasks.map(t => t.id === id ? { ...t, ...task } : t));
+  const updateOnboardingTask = async (id: string, task: Partial<OnboardingTask>) => {
+    await updateDoc(doc(db, 'onboardingTasks', id), task);
   };
 
-  const deleteOnboardingTask = (id: string) => {
-    setOnboardingTasks(onboardingTasks.filter(t => t.id !== id));
+  const deleteOnboardingTask = async (id: string) => {
+    await deleteDoc(doc(db, 'onboardingTasks', id));
+  };
+
+  const addCompanyRecord = async (record: Omit<CompanyRecord, 'id' | 'createdAt'>) => {
+    const newId = `REC-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+    await setDoc(doc(db, 'companyRecords', newId), { ...record, id: newId, createdAt: new Date().toISOString() });
+  };
+
+  const updateCompanyRecord = async (id: string, record: Partial<CompanyRecord>) => {
+    await updateDoc(doc(db, 'companyRecords', id), record);
+  };
+
+  const deleteCompanyRecord = async (id: string) => {
+    await deleteDoc(doc(db, 'companyRecords', id));
+  };
+
+  const addTimesheet = async (timesheet: Omit<Timesheet, 'id'>) => {
+    const newId = `TS-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+    await setDoc(doc(db, 'timesheets', newId), { ...timesheet, id: newId });
+  };
+
+  const updateTimesheet = async (id: string, timesheet: Partial<Timesheet>) => {
+    await updateDoc(doc(db, 'timesheets', id), timesheet);
+  };
+
+  const deleteTimesheet = async (id: string) => {
+    await deleteDoc(doc(db, 'timesheets', id));
   };
 
   return (
     <AppContext.Provider value={{
-      currentUser, login, logout,
+      currentUser, isAuthReady, login, logout,
       employees, addEmployee, addEmployees, updateEmployee, deleteEmployee,
       departments, addDepartment, updateDepartment, deleteDepartment,
       performanceReviews, addReview, updateReview, deleteReview,
@@ -552,12 +932,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       leaveBalances, updateLeaveBalance,
       leaveRequests, addLeaveRequest, updateLeaveRequest, deleteLeaveRequest,
       courses, addCourse, updateCourse, deleteCourse,
+      templates, addTemplate, deleteTemplate,
+      contracts, addContract, updateContract, deleteContract,
+      violations, addViolation, updateViolation, deleteViolation,
+      jobs, addJob, updateJob, deleteJob,
+      candidates, addCandidate, updateCandidate, deleteCandidate,
       theme, toggleTheme,
       dashboardWidgets, updateDashboardWidgets,
       tasks, addTask, updateTask, deleteTask, toggleTask,
       notifications, addNotification, markNotificationRead, clearNotifications,
-      registeredUsers, registerUser, updateUserRole, deleteUser,
-      onboardingTasks, addOnboardingTask, updateOnboardingTask, deleteOnboardingTask
+      registeredUsers, registerUser, updateUserRole, updateUserPermissions, hasPermission, deleteUser,
+      onboardingTasks, addOnboardingTask, updateOnboardingTask, deleteOnboardingTask,
+      companyRecords, addCompanyRecord, updateCompanyRecord, deleteCompanyRecord,
+      timesheets, addTimesheet, updateTimesheet, deleteTimesheet
     }}>
       {children}
     </AppContext.Provider>

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useMemo } from 'react';
 import { 
   Card, 
   CardContent, 
@@ -16,15 +16,23 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
-import { Search, Plus, GraduationCap, Users, Calendar, X, Edit, Trash2, AlertTriangle } from 'lucide-react';
+import { Search, Plus, GraduationCap, Users, Calendar, X, Edit, Trash2, AlertTriangle, Download, Upload, Filter, XCircle } from 'lucide-react';
 import { useAppContext } from '@/context/AppContext';
+import { cn } from '@/lib/utils';
+import * as XLSX from 'xlsx';
 
 export function Training() {
-  const { courses, addCourse, updateCourse, deleteCourse } = useAppContext();
+  const { courses, addCourse, updateCourse, deleteCourse, hasPermission } = useAppContext();
+  const canAddTraining = hasPermission('training', 'add');
+  const canEditTraining = hasPermission('training', 'edit');
+  const canDeleteTraining = hasPermission('training', 'delete');
   const [searchTerm, setSearchTerm] = useState('');
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [editingCourse, setEditingCourse] = useState<any>(null);
+  const [isFilterModalOpen, setIsFilterModalOpen] = useState(false);
+  const [filters, setFilters] = useState({ status: 'الكل' });
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [newCourse, setNewCourse] = useState({
     title: '', instructor: '', startDate: '', endDate: '', status: 'مفتوح للتسجيل' as any, maxCapacity: 20
   });
@@ -63,9 +71,68 @@ export function Training() {
     }
   };
 
-  const filteredCourses = courses.filter(course => 
-    course.title.includes(searchTerm) || course.instructor.includes(searchTerm)
-  );
+  const handleExport = () => {
+    const exportData = courses.map(course => ({
+      'معرف الدورة': course.id,
+      'اسم الدورة': course.title,
+      'المدرب': course.instructor,
+      'تاريخ البدء': course.startDate,
+      'تاريخ الانتهاء': course.endDate,
+      'المسجلين': course.enrolled,
+      'السعة القصوى': course.maxCapacity,
+      'الحالة': course.status
+    }));
+
+    const ws = XLSX.utils.json_to_sheet(exportData);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "الدورات التدريبية");
+    XLSX.writeFile(wb, "training_courses.xlsx");
+  };
+
+  const handleImport = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onload = (evt) => {
+        try {
+          const bstr = evt.target?.result;
+          const wb = XLSX.read(bstr, { type: 'binary' });
+          const wsname = wb.SheetNames[0];
+          const ws = wb.Sheets[wsname];
+          const data = XLSX.utils.sheet_to_json(ws);
+          
+          data.forEach((row: any) => {
+            const courseData = {
+              title: row['اسم الدورة'] || '',
+              instructor: row['المدرب'] || '',
+              startDate: row['تاريخ البدء'] || '',
+              endDate: row['تاريخ الانتهاء'] || '',
+              enrolled: parseInt(row['المسجلين']) || 0,
+              maxCapacity: parseInt(row['السعة القصوى']) || 20,
+              status: row['الحالة'] || 'مفتوح للتسجيل'
+            };
+            addCourse(courseData);
+          });
+          alert('تم استيراد الدورات بنجاح');
+        } catch (error) {
+          console.error("Error importing courses:", error);
+          alert('حدث خطأ أثناء استيراد الملف');
+        }
+      };
+      reader.readAsBinaryString(file);
+    }
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+  };
+
+  const filteredCourses = useMemo(() => {
+    return courses.filter(course => {
+      const matchesSearch = course.title.includes(searchTerm) || course.instructor.includes(searchTerm);
+      const matchesStatus = filters.status === 'الكل' || course.status === filters.status;
+      return matchesSearch && matchesStatus;
+    });
+  }, [courses, searchTerm, filters]);
 
   return (
     <div className="space-y-6 animate-in fade-in duration-500" dir="rtl">
@@ -74,10 +141,29 @@ export function Training() {
           <h1 className="text-3xl font-extrabold tracking-tight text-zinc-900 dark:text-white">التدريب والتطوير</h1>
           <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1 font-medium">إدارة الدورات التدريبية وتطوير مهارات الموظفين.</p>
         </div>
-        <Button onClick={() => setIsAddModalOpen(true)} className="bg-violet-600 hover:bg-violet-700 text-white group rounded-xl shadow-lg shadow-violet-500/20">
-          <Plus className="h-4 w-4 ml-2 transition-transform duration-300 group-hover:rotate-90 group-hover:scale-125" />
-          إضافة دورة
-        </Button>
+        <div className="flex items-center gap-2">
+          <input 
+            type="file" 
+            ref={fileInputRef} 
+            onChange={handleImport} 
+            accept=".xlsx, .xls" 
+            className="hidden" 
+          />
+          <Button variant="outline" onClick={() => fileInputRef.current?.click()} className="rounded-xl border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800">
+            <Upload className="h-4 w-4 ml-2" />
+            استيراد
+          </Button>
+          <Button variant="outline" onClick={handleExport} className="rounded-xl border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800">
+            <Download className="h-4 w-4 ml-2" />
+            تصدير
+          </Button>
+          {canAddTraining && (
+            <Button onClick={() => setIsAddModalOpen(true)} className="bg-violet-600 hover:bg-violet-700 text-white group rounded-xl shadow-lg shadow-violet-500/20">
+              <Plus className="h-4 w-4 ml-2 transition-transform duration-300 group-hover:rotate-90 group-hover:scale-125" />
+              إضافة دورة
+            </Button>
+          )}
+        </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -126,14 +212,27 @@ export function Training() {
             <CardTitle className="text-lg font-bold text-zinc-800 dark:text-white flex items-center gap-2">
               <GraduationCap className="h-5 w-5 text-violet-600 dark:text-violet-400" /> قائمة الدورات
             </CardTitle>
-            <div className="relative w-64 group/search">
-              <Search className="absolute right-3 top-2.5 h-4 w-4 text-zinc-400 dark:text-zinc-500 transition-colors duration-300 group-focus-within/search:text-violet-600 dark:group-focus-within/search:text-violet-400" />
-              <Input 
-                placeholder="البحث باسم الدورة أو المدرب..." 
-                className="pr-9 bg-zinc-50 dark:bg-zinc-800/50 border-zinc-200 dark:border-zinc-700 transition-all duration-300 focus:bg-white dark:focus:bg-zinc-800 focus:ring-2 focus:ring-violet-500/20 dark:text-white rounded-xl" 
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-              />
+            <div className="flex items-center gap-2">
+              <Button 
+                variant="outline" 
+                size="icon"
+                onClick={() => setIsFilterModalOpen(true)}
+                className={cn(
+                  "rounded-xl border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800",
+                  filters.status !== 'الكل' && "border-violet-500 text-violet-600 dark:text-violet-400 bg-violet-50 dark:bg-violet-900/20"
+                )}
+              >
+                <Filter className="h-4 w-4" />
+              </Button>
+              <div className="relative w-64 group/search">
+                <Search className="absolute right-3 top-2.5 h-4 w-4 text-zinc-400 dark:text-zinc-500 transition-colors duration-300 group-focus-within/search:text-violet-600 dark:group-focus-within/search:text-violet-400" />
+                <Input 
+                  placeholder="البحث باسم الدورة أو المدرب..." 
+                  className="pr-9 bg-zinc-50 dark:bg-zinc-800/50 border-zinc-200 dark:border-zinc-700 transition-all duration-300 focus:bg-white dark:focus:bg-zinc-800 focus:ring-2 focus:ring-violet-500/20 dark:text-white rounded-xl" 
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                />
+              </div>
             </div>
           </div>
         </CardHeader>
@@ -184,27 +283,33 @@ export function Training() {
                     </Badge>
                   </TableCell>
                   <TableCell>
-                    <div className="flex items-center gap-2">
-                      <Button 
-                        variant="ghost" 
-                        size="icon" 
-                        className="text-zinc-400 dark:text-zinc-500 hover:text-violet-600 dark:hover:text-violet-400 rounded-xl"
-                        onClick={() => {
-                          setEditingCourse(course);
-                          setIsEditModalOpen(true);
-                        }}
-                      >
-                        <Edit className="h-4 w-4" />
-                      </Button>
-                      <Button 
-                        variant="ghost" 
-                        size="icon" 
-                        className="text-zinc-400 dark:text-zinc-500 hover:text-rose-600 dark:hover:text-rose-400 rounded-xl"
-                        onClick={(e) => handleDeleteCourse(course.id, e)}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
-                    </div>
+                    {(canEditTraining || canDeleteTraining) && (
+                      <div className="flex items-center gap-2">
+                        {canEditTraining && (
+                          <Button 
+                            variant="ghost" 
+                            size="icon" 
+                            className="text-zinc-400 dark:text-zinc-500 hover:text-violet-600 dark:hover:text-violet-400 rounded-xl"
+                            onClick={() => {
+                              setEditingCourse(course);
+                              setIsEditModalOpen(true);
+                            }}
+                          >
+                            <Edit className="h-4 w-4" />
+                          </Button>
+                        )}
+                        {canDeleteTraining && (
+                          <Button 
+                            variant="ghost" 
+                            size="icon" 
+                            className="text-zinc-400 dark:text-zinc-500 hover:text-rose-600 dark:hover:text-rose-400 rounded-xl"
+                            onClick={(e) => handleDeleteCourse(course.id, e)}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        )}
+                      </div>
+                    )}
                   </TableCell>
                 </TableRow>
               ))}
@@ -217,6 +322,45 @@ export function Training() {
           </Table>
         </CardContent>
       </Card>
+
+      {/* Filter Modal */}
+      {isFilterModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-in fade-in duration-200" dir="rtl">
+          <div className="bg-white dark:bg-zinc-900 rounded-2xl shadow-xl w-full max-w-md border border-zinc-200 dark:border-zinc-800 overflow-hidden">
+            <div className="p-6 border-b border-zinc-100 dark:border-zinc-800 flex justify-between items-center">
+              <h3 className="text-lg font-bold text-zinc-900 dark:text-white flex items-center gap-2">
+                <Filter className="h-5 w-5 text-violet-600 dark:text-violet-400" />
+                تصفية الدورات
+              </h3>
+              <button onClick={() => setIsFilterModalOpen(false)} className="text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-300">
+                <XCircle className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="p-6 space-y-4">
+              <div className="space-y-2">
+                <label className="text-sm font-medium text-zinc-700 dark:text-zinc-300">الحالة</label>
+                <select 
+                  value={filters.status}
+                  onChange={(e) => setFilters({...filters, status: e.target.value})}
+                  className="w-full h-10 px-3 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-sm focus:ring-2 focus:ring-violet-500 outline-none"
+                >
+                  <option value="الكل">الكل</option>
+                  <option value="مفتوح للتسجيل">مفتوح للتسجيل</option>
+                  <option value="قادم">قادم</option>
+                  <option value="مكتمل">مكتمل</option>
+                </select>
+              </div>
+              <div className="pt-4 flex gap-3">
+                <Button onClick={() => setIsFilterModalOpen(false)} className="flex-1 bg-violet-600 hover:bg-violet-700 text-white rounded-xl">تطبيق الفلاتر</Button>
+                <Button onClick={() => {
+                  setFilters({ status: 'الكل' });
+                  setIsFilterModalOpen(false);
+                }} variant="outline" className="flex-1 rounded-xl">إعادة ضبط</Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Add Course Modal */}
       {isAddModalOpen && (

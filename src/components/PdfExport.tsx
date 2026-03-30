@@ -185,7 +185,7 @@ export function PdfExport() {
                       <td style={{ border: '1px solid #e2e8f0', padding: '10px', direction: 'ltr', textAlign: 'right' }}>{req.startDate}</td>
                       <td style={{ border: '1px solid #e2e8f0', padding: '10px', direction: 'ltr', textAlign: 'right' }}>{req.endDate}</td>
                       <td style={{ border: '1px solid #e2e8f0', padding: '10px' }}>
-                        {req.status === 'approved' ? 'مقبولة' : req.status === 'rejected' ? 'مرفوضة' : 'قيد الانتظار'}
+                        {req.status === 'معتمدة' ? 'مقبولة' : req.status === 'مرفوضة' ? 'مرفوضة' : 'قيد الانتظار'}
                       </td>
                     </tr>
                   )
@@ -218,7 +218,7 @@ export function PdfExport() {
                       <td style={{ border: '1px solid #e2e8f0', padding: '10px', direction: 'ltr', textAlign: 'right' }}>{rec.checkIn}</td>
                       <td style={{ border: '1px solid #e2e8f0', padding: '10px', direction: 'ltr', textAlign: 'right' }}>{rec.checkOut || '-'}</td>
                       <td style={{ border: '1px solid #e2e8f0', padding: '10px' }}>
-                        {rec.status === 'present' ? 'حاضر' : rec.status === 'absent' ? 'غائب' : rec.status === 'late' ? 'متأخر' : 'نصف يوم'}
+                        {rec.status === 'حاضر' ? 'حاضر' : rec.status === 'غائب' ? 'غائب' : rec.status === 'متأخر' ? 'متأخر' : 'نصف يوم'}
                       </td>
                     </tr>
                   )

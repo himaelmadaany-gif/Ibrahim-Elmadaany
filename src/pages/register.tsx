@@ -14,7 +14,7 @@ export function Register() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
 
-  const handleRegister = (e: React.FormEvent) => {
+  const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     
     // Check if email already exists
@@ -25,8 +25,8 @@ export function Register() {
 
     // Create the user
     // First user is Admin, others are Employee by default
-    const role = registeredUsers.length === 0 ? 'Admin' : 'Employee';
-    const newUser = registerUser({ name, email, role });
+    const role = registeredUsers.length === 0 ? 'Admin' : 'Pending';
+    const newUser = await registerUser({ name, email, role });
     
     // Automatically log them in
     login(newUser);

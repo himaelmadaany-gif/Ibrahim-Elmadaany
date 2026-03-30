@@ -19,7 +19,12 @@ import {
   Info,
   AlertTriangle as AlertIcon,
   X as CloseIcon,
-  UserPlus
+  UserPlus,
+  FileText,
+  BrainCircuit,
+  FileSignature,
+  Gavel,
+  HeartPulse
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
@@ -28,21 +33,28 @@ import { useAppContext, Notification } from '@/context/AppContext';
 import { PdfExport } from '@/components/PdfExport';
 
 const navItems = [
-  { name: 'لوحة القيادة', href: '/', icon: LayoutDashboard },
-  { name: 'الهيكل التنظيمي', href: '/organization', icon: Briefcase },
-  { name: 'شؤون الموظفين', href: '/employees', icon: Users },
-  { name: 'تهيئة الموظفين', href: '/onboarding', icon: UserPlus },
-  { name: 'الحضور والانصراف', href: '/attendance', icon: Clock },
-  { name: 'الإجازات', href: '/leave', icon: CalendarDays },
-  { name: 'إدارة الأداء', href: '/performance', icon: TrendingUp },
-  { name: 'التدريب والتطوير', href: '/training', icon: GraduationCap },
-  { name: 'الإعدادات', href: '/settings', icon: Settings },
+  { name: 'لوحة القيادة', href: '/', icon: LayoutDashboard, permission: 'dashboard' },
+  { name: 'الهيكل التنظيمي', href: '/organization', icon: Briefcase, permission: 'organization' },
+  { name: 'شؤون الموظفين', href: '/employees', icon: Users, permission: 'employees' },
+  { name: 'التوظيف الذكي', href: '/recruitment', icon: BrainCircuit, permission: 'recruitment' },
+  { name: 'إدارة العقود', href: '/contracts', icon: FileSignature, permission: 'contracts' },
+  { name: 'المخالفات والجزاءات', href: '/disciplinary', icon: Gavel, permission: 'disciplinary' },
+  { name: 'الصحة المهنية', href: '/wellness', icon: HeartPulse, permission: 'wellness' },
+  { name: 'الصادر والوارد', href: '/records', icon: FileText, permission: 'records' },
+  { name: 'تهيئة الموظفين', href: '/onboarding', icon: UserPlus, permission: 'onboarding' },
+  { name: 'الحضور والانصراف', href: '/attendance', icon: Clock, permission: 'attendance' },
+  { name: 'سجل ساعات العمل', href: '/timesheet', icon: Clock, permission: 'timesheets' },
+  { name: 'الإجازات', href: '/leave', icon: CalendarDays, permission: 'leave' },
+  { name: 'إدارة الأداء', href: '/performance', icon: TrendingUp, permission: 'performance' },
+  { name: 'التدريب والتطوير', href: '/training', icon: GraduationCap, permission: 'training' },
+  { name: 'نماذج العمل', href: '/templates', icon: FileText, permission: 'templates' },
+  { name: 'الإعدادات', href: '/settings', icon: Settings, permission: 'settings' },
 ];
 
 export function Layout() {
   const [sidebarOpen, setSidebarOpen] = React.useState(true);
   const [notificationsOpen, setNotificationsOpen] = React.useState(false);
-  const { currentUser, logout, theme, toggleTheme, notifications, markNotificationRead, clearNotifications } = useAppContext();
+  const { currentUser, logout, theme, toggleTheme, notifications, markNotificationRead, clearNotifications, hasPermission } = useAppContext();
 
   const unreadCount = notifications.filter(n => !n.read).length;
 
@@ -55,12 +67,7 @@ export function Layout() {
     }
   };
 
-  const filteredNavItems = navItems.filter(item => {
-    if (item.name === 'الإعدادات' && currentUser?.role !== 'Admin') {
-      return false;
-    }
-    return true;
-  });
+  const filteredNavItems = navItems.filter(item => hasPermission(item.permission));
 
   return (
     <div className="min-h-screen bg-zinc-50 dark:bg-zinc-950 flex transition-colors duration-300" dir="rtl">
@@ -68,7 +75,7 @@ export function Layout() {
       <aside 
         aria-label="القائمة الجانبية"
         className={cn(
-          "bg-zinc-950 text-zinc-400 w-64 flex-shrink-0 transition-all duration-300 flex flex-col z-50 border-l border-zinc-800",
+          "bg-zinc-950 text-zinc-400 w-64 flex-shrink-0 transition-all duration-300 flex flex-col z-50 border-l border-zinc-800 print:hidden",
           !sidebarOpen && "-mr-64 hidden lg:flex lg:w-20 lg:mr-0"
         )}
       >
@@ -138,7 +145,7 @@ export function Layout() {
       {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
         {/* Header */}
-        <header className="h-16 bg-white/80 dark:bg-zinc-900/80 backdrop-blur-md border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between px-4 sm:px-6 lg:px-8 transition-colors duration-300 sticky top-0 z-40" role="banner">
+        <header className="h-16 bg-white/80 dark:bg-zinc-900/80 backdrop-blur-md border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between px-4 sm:px-6 lg:px-8 transition-colors duration-300 sticky top-0 z-40 print:hidden" role="banner">
           <div className="flex items-center">
             <Button 
               variant="ghost" 

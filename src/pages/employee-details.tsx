@@ -37,7 +37,10 @@ import {
   X,
   ListChecks,
   CheckCircle2,
-  Circle
+  Circle,
+  Activity,
+  AlertTriangle,
+  HeartPulse
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAppContext } from '@/context/AppContext';
@@ -45,7 +48,10 @@ import { useAppContext } from '@/context/AppContext';
 export function EmployeeDetails() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { employees, performanceReviews, leaveBalances, updateEmployee, onboardingTasks, updateOnboardingTask } = useAppContext();
+  const { employees, performanceReviews, leaveBalances, updateEmployee, onboardingTasks, updateOnboardingTask, hasPermission } = useAppContext();
+
+  const canEditEmployees = hasPermission('employees', 'edit');
+  const canEditOnboarding = hasPermission('onboarding', 'edit');
 
   const [isAddCustodyModalOpen, setIsAddCustodyModalOpen] = useState(false);
   const [newCustody, setNewCustody] = useState({ type: '', description: '', dateAssigned: new Date().toISOString().split('T')[0] });
@@ -243,7 +249,9 @@ export function EmployeeDetails() {
                   <ListChecks className="h-5 w-5 text-violet-500" />
                   مهام التهيئة والإعداد
                 </CardTitle>
-                <Button variant="outline" size="sm" onClick={() => navigate('/onboarding')} className="rounded-xl border-zinc-200 dark:border-zinc-800">إدارة المهام</Button>
+                {canEditOnboarding && (
+                  <Button variant="outline" size="sm" onClick={() => navigate('/onboarding')} className="rounded-xl border-zinc-200 dark:border-zinc-800">إدارة المهام</Button>
+                )}
               </CardHeader>
               <CardContent className="pt-6">
                 <div className="space-y-3">
@@ -257,8 +265,9 @@ export function EmployeeDetails() {
                       }`}
                     >
                       <button 
-                        onClick={() => toggleTaskStatus(task.id, task.status)}
-                        className="mt-0.5 flex-shrink-0 text-zinc-400 hover:text-emerald-600 transition-colors"
+                        onClick={() => canEditOnboarding && toggleTaskStatus(task.id, task.status)}
+                        disabled={!canEditOnboarding}
+                        className={cn("mt-0.5 flex-shrink-0 transition-colors", canEditOnboarding ? "text-zinc-400 hover:text-emerald-600 cursor-pointer" : "text-zinc-400 cursor-not-allowed")}
                       >
                         {task.status === 'مكتمل' ? (
                           <CheckCircle2 className="h-5 w-5 text-emerald-500" />
@@ -290,6 +299,60 @@ export function EmployeeDetails() {
               </CardContent>
             </Card>
           )}
+
+          {/* Employee Analysis */}
+          <Card className="border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-sm rounded-2xl overflow-hidden">
+            <CardHeader className="flex flex-row items-center justify-between border-b border-zinc-50 dark:border-zinc-800">
+              <CardTitle className="text-lg font-bold flex items-center gap-2 text-zinc-900 dark:text-white">
+                <Activity className="h-5 w-5 text-violet-500" />
+                تحليل الموظف المتكامل
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="pt-6">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                <div className="p-4 bg-blue-50 dark:bg-blue-900/10 rounded-2xl border border-blue-100 dark:border-blue-900/20 flex flex-col items-center justify-center transition-all hover:shadow-md">
+                  <Clock className="h-6 w-6 text-blue-500 mb-2" />
+                  <span className="text-sm text-blue-600 dark:text-blue-400 font-bold mb-1">إضافي شهري</span>
+                  <span className="text-2xl font-extrabold text-blue-700 dark:text-blue-300">{employee.overtimeMonthly || 0}</span>
+                  <span className="text-[10px] text-blue-500 mt-1 font-medium">ساعة</span>
+                </div>
+                <div className="p-4 bg-indigo-50 dark:bg-indigo-900/10 rounded-2xl border border-indigo-100 dark:border-indigo-900/20 flex flex-col items-center justify-center transition-all hover:shadow-md">
+                  <Clock className="h-6 w-6 text-indigo-500 mb-2" />
+                  <span className="text-sm text-indigo-600 dark:text-indigo-400 font-bold mb-1">إضافي سنوي</span>
+                  <span className="text-2xl font-extrabold text-indigo-700 dark:text-indigo-300">{employee.overtimeYearly || 0}</span>
+                  <span className="text-[10px] text-indigo-500 mt-1 font-medium">ساعة</span>
+                </div>
+                <div className={cn("p-4 rounded-2xl border flex flex-col items-center justify-center transition-all hover:shadow-md", 
+                  (employee.stressScore || 0) >= 80 ? "bg-red-50 dark:bg-red-900/10 border-red-100 dark:border-red-900/20" : 
+                  (employee.stressScore || 0) >= 60 ? "bg-amber-50 dark:bg-amber-900/10 border-amber-100 dark:border-amber-900/20" : 
+                  "bg-emerald-50 dark:bg-emerald-900/10 border-emerald-100 dark:border-emerald-900/20"
+                )}>
+                  <HeartPulse className={cn("h-6 w-6 mb-2", 
+                    (employee.stressScore || 0) >= 80 ? "text-red-500" : 
+                    (employee.stressScore || 0) >= 60 ? "text-amber-500" : 
+                    "text-emerald-500"
+                  )} />
+                  <span className={cn("text-sm font-bold mb-1", 
+                    (employee.stressScore || 0) >= 80 ? "text-red-600 dark:text-red-400" : 
+                    (employee.stressScore || 0) >= 60 ? "text-amber-600 dark:text-amber-400" : 
+                    "text-emerald-600 dark:text-emerald-400"
+                  )}>مؤشر الإجهاد</span>
+                  <span className={cn("text-2xl font-extrabold", 
+                    (employee.stressScore || 0) >= 80 ? "text-red-700 dark:text-red-300" : 
+                    (employee.stressScore || 0) >= 60 ? "text-amber-700 dark:text-amber-300" : 
+                    "text-emerald-700 dark:text-emerald-300"
+                  )}>{employee.stressScore || 0}%</span>
+                </div>
+                <div className={cn("p-4 rounded-2xl border flex flex-col items-center justify-center transition-all hover:shadow-md", 
+                  (employee.violationsCount || 0) > 0 ? "bg-rose-50 dark:bg-rose-900/10 border-rose-100 dark:border-rose-900/20" : "bg-zinc-50 dark:bg-zinc-800/50 border-zinc-200 dark:border-zinc-700"
+                )}>
+                  <AlertTriangle className={cn("h-6 w-6 mb-2", (employee.violationsCount || 0) > 0 ? "text-rose-500" : "text-zinc-400")} />
+                  <span className={cn("text-sm font-bold mb-1", (employee.violationsCount || 0) > 0 ? "text-rose-600 dark:text-rose-400" : "text-zinc-600 dark:text-zinc-400")}>المخالفات</span>
+                  <span className={cn("text-2xl font-extrabold", (employee.violationsCount || 0) > 0 ? "text-rose-700 dark:text-rose-300" : "text-zinc-700 dark:text-zinc-300")}>{employee.violationsCount || 0}</span>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
 
           {/* Performance History */}
           <Card className="border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-sm rounded-2xl overflow-hidden">
@@ -379,7 +442,9 @@ export function EmployeeDetails() {
                 <Package className="h-5 w-5 text-violet-500" />
                 العهد الشخصية
               </CardTitle>
-              <Button variant="outline" size="sm" onClick={() => setIsAddCustodyModalOpen(true)} className="rounded-xl border-zinc-200 dark:border-zinc-800">إضافة عهدة</Button>
+              {canEditEmployees && (
+                <Button variant="outline" size="sm" onClick={() => setIsAddCustodyModalOpen(true)} className="rounded-xl border-zinc-200 dark:border-zinc-800">إضافة عهدة</Button>
+              )}
             </CardHeader>
             <CardContent className="p-0">
               <Table>

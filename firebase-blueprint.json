@@ -1,0 +1,253 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "A registered user of the system",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "role": { "type": "string", "enum": ["Admin", "HR", "Manager", "Employee"] },
+        "avatar": { "type": "string" }
+      },
+      "required": ["name", "email", "role"]
+    },
+    "Employee": {
+      "title": "Employee",
+      "description": "An employee record",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "role": { "type": "string" },
+        "department": { "type": "string" },
+        "status": { "type": "string", "enum": ["نشط", "في إجازة", "مستقيل"] },
+        "joinDate": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "phone": { "type": "string" },
+        "nationality": { "type": "string" },
+        "country": { "type": "string" },
+        "city": { "type": "string" },
+        "dob": { "type": "string" },
+        "salary": { "type": "number" },
+        "bankAccount": { "type": "string" },
+        "contractType": { "type": "string", "enum": ["سنوي", "متعاون", "متعاون مؤقت", "عمالة أجنبية", "متدرب"] },
+        "contractEndDate": { "type": "string" },
+        "managerId": { "type": "string" },
+        "custody": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string" },
+              "type": { "type": "string" },
+              "description": { "type": "string" },
+              "dateAssigned": { "type": "string" },
+              "status": { "type": "string", "enum": ["active", "returned"] }
+            }
+          }
+        }
+      },
+      "required": ["name", "role", "department", "status", "joinDate", "email", "phone", "nationality", "country", "city", "dob", "salary", "bankAccount", "contractType"]
+    },
+    "Department": {
+      "title": "Department",
+      "description": "A department in the company",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "managerId": { "type": "string" }
+      },
+      "required": ["name"]
+    },
+    "PerformanceReview": {
+      "title": "Performance Review",
+      "description": "An employee performance review",
+      "type": "object",
+      "properties": {
+        "employeeId": { "type": "string" },
+        "year": { "type": "string" },
+        "quarter": { "type": "string" },
+        "rating": { "type": "string", "enum": ["ممتاز", "جيد جداً", "جيد", "يحتاج تحسين"] },
+        "score": { "type": "number" },
+        "comments": { "type": "string" }
+      },
+      "required": ["employeeId", "year", "quarter", "rating", "score", "comments"]
+    },
+    "SalaryScale": {
+      "title": "Salary Scale",
+      "description": "Salary scale for a role",
+      "type": "object",
+      "properties": {
+        "role": { "type": "string" },
+        "minSalary": { "type": "number" },
+        "maxSalary": { "type": "number" },
+        "baseSalary": { "type": "number" }
+      },
+      "required": ["role", "minSalary", "maxSalary", "baseSalary"]
+    },
+    "AttendanceRecord": {
+      "title": "Attendance Record",
+      "description": "Daily attendance record",
+      "type": "object",
+      "properties": {
+        "employeeId": { "type": "string" },
+        "date": { "type": "string" },
+        "status": { "type": "string", "enum": ["حاضر", "غائب", "متأخر", "إجازة"] },
+        "checkIn": { "type": "string" },
+        "checkOut": { "type": "string" }
+      },
+      "required": ["employeeId", "date", "status"]
+    },
+    "LeaveBalance": {
+      "title": "Leave Balance",
+      "description": "Employee leave balance",
+      "type": "object",
+      "properties": {
+        "employeeId": { "type": "string" },
+        "annual": { "type": "number" },
+        "sick": { "type": "number" },
+        "unpaid": { "type": "number" }
+      },
+      "required": ["employeeId", "annual", "sick", "unpaid"]
+    },
+    "LeaveRequest": {
+      "title": "Leave Request",
+      "description": "Employee leave request",
+      "type": "object",
+      "properties": {
+        "employeeId": { "type": "string" },
+        "type": { "type": "string" },
+        "startDate": { "type": "string" },
+        "endDate": { "type": "string" },
+        "days": { "type": "number" },
+        "status": { "type": "string", "enum": ["قيد الانتظار", "معتمدة", "مرفوضة", "مكتملة"] }
+      },
+      "required": ["employeeId", "type", "startDate", "endDate", "days", "status"]
+    },
+    "TrainingCourse": {
+      "title": "Training Course",
+      "description": "Training course",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "instructor": { "type": "string" },
+        "startDate": { "type": "string" },
+        "endDate": { "type": "string" },
+        "status": { "type": "string", "enum": ["قادم", "مكتمل", "مفتوح للتسجيل"] },
+        "enrolled": { "type": "number" },
+        "maxCapacity": { "type": "number" }
+      },
+      "required": ["title", "instructor", "startDate", "endDate", "status", "enrolled", "maxCapacity"]
+    },
+    "Task": {
+      "title": "Task",
+      "description": "A task",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "priority": { "type": "string", "enum": ["عالية", "متوسطة", "منخفضة"] },
+        "dueDate": { "type": "string" },
+        "completed": { "type": "boolean" },
+        "link": { "type": "string" }
+      },
+      "required": ["title", "description", "priority", "dueDate", "completed"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "A notification",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "type": { "type": "string", "enum": ["info", "success", "warning", "error"] },
+        "date": { "type": "string" },
+        "read": { "type": "boolean" }
+      },
+      "required": ["title", "message", "type", "date", "read"]
+    },
+    "OnboardingTask": {
+      "title": "Onboarding Task",
+      "description": "An onboarding task",
+      "type": "object",
+      "properties": {
+        "employeeId": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "assignedTo": { "type": "string" },
+        "status": { "type": "string", "enum": ["قيد الانتظار", "قيد التنفيذ", "مكتمل"] },
+        "dueDate": { "type": "string" }
+      },
+      "required": ["employeeId", "title", "description", "assignedTo", "status", "dueDate"]
+    },
+    "DocumentTemplate": {
+      "title": "Document Template",
+      "description": "A document template (PDF)",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "category": { "type": "string" },
+        "fileData": { "type": "string" },
+        "fileName": { "type": "string" },
+        "uploadDate": { "type": "string" },
+        "uploadedBy": { "type": "string" }
+      },
+      "required": ["title", "category", "fileData", "fileName", "uploadDate", "uploadedBy"]
+    }
+  },
+  "firestore": {
+    "users/{userId}": {
+      "schema": "User",
+      "description": "Registered users"
+    },
+    "employees/{employeeId}": {
+      "schema": "Employee",
+      "description": "Employees"
+    },
+    "departments/{departmentId}": {
+      "schema": "Department",
+      "description": "Departments"
+    },
+    "performanceReviews/{reviewId}": {
+      "schema": "PerformanceReview",
+      "description": "Performance reviews"
+    },
+    "salaryScales/{scaleId}": {
+      "schema": "SalaryScale",
+      "description": "Salary scales"
+    },
+    "attendance/{attendanceId}": {
+      "schema": "AttendanceRecord",
+      "description": "Attendance records"
+    },
+    "leaveBalances/{balanceId}": {
+      "schema": "LeaveBalance",
+      "description": "Leave balances"
+    },
+    "leaveRequests/{requestId}": {
+      "schema": "LeaveRequest",
+      "description": "Leave requests"
+    },
+    "courses/{courseId}": {
+      "schema": "TrainingCourse",
+      "description": "Training courses"
+    },
+    "tasks/{taskId}": {
+      "schema": "Task",
+      "description": "Tasks"
+    },
+    "notifications/{notificationId}": {
+      "schema": "Notification",
+      "description": "Notifications"
+    },
+    "onboardingTasks/{taskId}": {
+      "schema": "OnboardingTask",
+      "description": "Onboarding tasks"
+    },
+    "templates/{templateId}": {
+      "schema": "DocumentTemplate",
+      "description": "Document templates"
+    }
+  }
+}

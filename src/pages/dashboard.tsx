@@ -26,7 +26,8 @@ import {
   Activity,
   Globe,
   CalendarHeart,
-  X as CloseIcon
+  X as CloseIcon,
+  GripVertical
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -45,7 +46,14 @@ import {
   Legend,
   PieChart,
   Pie,
-  Cell
+  Cell,
+  ComposedChart,
+  Line,
+  RadarChart,
+  PolarGrid,
+  PolarAngleAxis,
+  PolarRadiusAxis,
+  Radar
 } from 'recharts';
 import { cn } from '@/lib/utils';
 
@@ -220,6 +228,38 @@ const getAccentClasses = (color: string) => {
   return map[color] || map.violet;
 };
 
+function SortableModalItem(props: { id: string; children: React.ReactNode; className?: string }) {
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging
+  } = useSortable({id: props.id});
+  
+  const style = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+    zIndex: isDragging ? 50 : 'auto',
+    opacity: isDragging ? 0.5 : 1,
+  };
+  
+  return (
+    <div ref={setNodeRef} style={style} className={cn(props.className, "flex flex-col gap-3 p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 hover:bg-slate-50 dark:hover:bg-slate-900 transition-colors relative group/modal-widget")}>
+      <div 
+        {...attributes} 
+        {...listeners} 
+        className="absolute top-1/2 -translate-y-1/2 left-2 z-10 p-1.5 bg-white/80 dark:bg-slate-800/80 rounded border border-slate-200 dark:border-slate-700 opacity-0 group-hover/modal-widget:opacity-100 transition-opacity cursor-grab active:cursor-grabbing"
+        title="اسحب لإعادة الترتيب"
+      >
+        <GripVertical className="h-4 w-4 text-slate-400" />
+      </div>
+      {props.children}
+    </div>
+  );
+}
+
 export function Dashboard() {
   const { 
     employees, 
@@ -232,8 +272,14 @@ export function Dashboard() {
     deleteTask,
     toggleTask,
     performanceReviews,
-    attendance
+    attendance,
+    leaveRequests,
+    hasPermission
   } = useAppContext();
+
+  const canAddDashboard = hasPermission('dashboard', 'add');
+  const canEditDashboard = hasPermission('dashboard', 'edit');
+  const canDeleteDashboard = hasPermission('dashboard', 'delete');
   
   const [isCustomizeModalOpen, setIsCustomizeModalOpen] = React.useState(false);
   const [isAddTaskModalOpen, setIsAddTaskModalOpen] = React.useState(false);
@@ -272,6 +318,19 @@ export function Dashboard() {
   // Calculate dynamic data
   const totalEmployees = employees.length;
   const activeEmployees = employees.filter(e => e.status === 'نشط').length;
+  
+  const todayStr = new Date().toISOString().split('T')[0];
+  const employeesOnLeave = employees.filter(e => {
+    if (e.status === 'في إجازة') return true;
+    const activeLeave = leaveRequests?.find(req => 
+      req.employeeId === e.id && 
+      req.status === 'معتمدة' && 
+      req.startDate <= todayStr && 
+      req.endDate >= todayStr
+    );
+    return !!activeLeave;
+  }).length;
+
   const totalSalary = employees.reduce((sum, emp) => sum + (emp.salary || 0), 0);
   
   // Calculate average age based on DOB
@@ -290,6 +349,22 @@ export function Dashboard() {
     return acc;
   }, {} as Record<string, number>);
   const dynamicDepartmentData = Object.entries(deptCounts).map(([name, count]) => ({ name, count }));
+
+  // Salary by Department
+  const salaryByDeptMap = employees.reduce((acc, emp) => {
+    if (!acc[emp.department]) {
+      acc[emp.department] = { totalSalary: 0, count: 0 };
+    }
+    acc[emp.department].totalSalary += (emp.salary || 0);
+    acc[emp.department].count += 1;
+    return acc;
+  }, {} as Record<string, { totalSalary: number, count: number }>);
+
+  const dynamicSalaryByDept = Object.entries(salaryByDeptMap).map(([name, data]) => ({
+    name,
+    totalSalary: data.totalSalary,
+    avgSalary: Math.round(data.totalSalary / data.count)
+  }));
 
   // Performance Distribution
   const calculatePerformanceData = () => {
@@ -328,14 +403,74 @@ export function Dashboard() {
   }, {} as Record<string, number>);
   const dynamicNationalityData = Object.entries(natCounts).map(([name, count]) => ({ name, count })).sort((a,b) => b.count - a.count).slice(0, 5);
 
-  // Calculate Turnover Rate
+  // Calculate Turnover Rate and Resignations
   const resignedCount = employees.filter(e => e.status === 'مستقيل').length;
   const turnoverRate = totalEmployees > 0 ? ((resignedCount / totalEmployees) * 100).toFixed(1) : "0";
   const turnoverTrendValue = parseFloat(turnoverRate) - 10; // Assuming 10% is the target
   const turnoverTrend = turnoverTrendValue > 0 ? `+${turnoverTrendValue.toFixed(1)}%` : `${turnoverTrendValue.toFixed(1)}%`;
   const turnoverTrendType = turnoverTrendValue > 0 ? 'bad' : 'good';
 
-  // Dynamic Turnover Data (Simulated based on current resigned count)
+  // Calculate Leaves (Monthly and Yearly)
+  const currentMonth = new Date().getMonth();
+  const currentYear = new Date().getFullYear();
+  
+  const approvedLeaves = leaveRequests ? leaveRequests.filter(req => req.status === 'معتمدة' || req.status === 'مكتملة') : [];
+  
+  const monthlyLeaves = approvedLeaves.filter(req => {
+    if (!req.startDate) return false;
+    const startDate = new Date(req.startDate);
+    return startDate.getMonth() === currentMonth && startDate.getFullYear() === currentYear;
+  }).length;
+  
+  const lastMonth = currentMonth === 0 ? 11 : currentMonth - 1;
+  const lastMonthYear = currentMonth === 0 ? currentYear - 1 : currentYear;
+  const lastMonthLeaves = approvedLeaves.filter(req => {
+    if (!req.startDate) return false;
+    const startDate = new Date(req.startDate);
+    return startDate.getMonth() === lastMonth && startDate.getFullYear() === lastMonthYear;
+  }).length;
+
+  const monthlyLeavesTrendValue = lastMonthLeaves > 0 ? ((monthlyLeaves - lastMonthLeaves) / lastMonthLeaves) * 100 : (monthlyLeaves > 0 ? 100 : 0);
+  const monthlyLeavesTrend = monthlyLeavesTrendValue > 0 ? `+${monthlyLeavesTrendValue.toFixed(1)}%` : `${monthlyLeavesTrendValue.toFixed(1)}%`;
+  const monthlyLeavesTrendType = monthlyLeavesTrendValue > 0 ? 'bad' : (monthlyLeavesTrendValue < 0 ? 'good' : 'neutral');
+  
+  const yearlyLeaves = approvedLeaves.filter(req => {
+    if (!req.startDate) return false;
+    const startDate = new Date(req.startDate);
+    return startDate.getFullYear() === currentYear;
+  }).length;
+
+  const lastYearLeaves = approvedLeaves.filter(req => {
+    if (!req.startDate) return false;
+    const startDate = new Date(req.startDate);
+    return startDate.getFullYear() === currentYear - 1;
+  }).length;
+
+  const yearlyLeavesTrendValue = lastYearLeaves > 0 ? ((yearlyLeaves - lastYearLeaves) / lastYearLeaves) * 100 : (yearlyLeaves > 0 ? 100 : 0);
+  const yearlyLeavesTrend = yearlyLeavesTrendValue > 0 ? `+${yearlyLeavesTrendValue.toFixed(1)}%` : `${yearlyLeavesTrendValue.toFixed(1)}%`;
+  const yearlyLeavesTrendType = yearlyLeavesTrendValue > 0 ? 'bad' : (yearlyLeavesTrendValue < 0 ? 'good' : 'neutral');
+
+  const joinedThisMonth = employees.filter(e => {
+    if (!e.joinDate) return false;
+    const d = new Date(e.joinDate);
+    return d.getMonth() === currentMonth && d.getFullYear() === currentYear;
+  }).length;
+  const totalEmployeesTrend = joinedThisMonth > 0 ? `+${joinedThisMonth} هذا الشهر` : '0 هذا الشهر';
+  const totalEmployeesTrendType = joinedThisMonth > 0 ? 'good' : 'neutral';
+
+  // Dynamic Leave Types Data
+  const leaveTypesCount = leaveRequests ? leaveRequests.reduce((acc, req) => {
+    if (req.status === 'معتمدة' || req.status === 'مكتملة') {
+      acc[req.type] = (acc[req.type] || 0) + 1;
+    }
+    return acc;
+  }, {} as Record<string, number>) : {};
+
+  const dynamicLeaveTypesData = Object.entries(leaveTypesCount).map(([name, count]) => ({
+    name,
+    count
+  }));
+
   const dynamicTurnoverData = [
     { month: 'يناير', rate: (resignedCount * 0.1).toFixed(1), target: 2.5 },
     { month: 'فبراير', rate: (resignedCount * 0.15).toFixed(1), target: 2.5 },
@@ -361,6 +496,39 @@ export function Dashboard() {
   };
   const attendanceRate = calculateAttendanceRate();
 
+  // Calculate Monthly Report Data (Hiring vs Departures over last 6 months)
+  const monthlyReportData = Array.from({ length: 6 }).map((_, i) => {
+    const d = new Date();
+    d.setMonth(d.getMonth() - (5 - i));
+    const month = d.toLocaleString('ar-SA', { month: 'short' });
+    const year = d.getFullYear();
+    const monthIndex = d.getMonth();
+    
+    const hired = employees.filter(e => {
+      if (!e.joinDate) return false;
+      const jd = new Date(e.joinDate);
+      return jd.getMonth() === monthIndex && jd.getFullYear() === year;
+    }).length;
+
+    // Deterministic mock for departures since we don't have departureDate
+    const departed = employees.filter(e => e.status === 'مستقيل').length > 0 ? (monthIndex % 3) : 0;
+
+    return {
+      month: `${month} ${year}`,
+      hired,
+      departed
+    };
+  });
+
+  const calculateTenure = (joinDate: string) => {
+    if (!joinDate) return 0;
+    const diff = Date.now() - new Date(joinDate).getTime();
+    return diff / (1000 * 60 * 60 * 24 * 365.25); // in years
+  };
+  const avgTenure = employees.length > 0 
+    ? (employees.reduce((sum, emp) => sum + calculateTenure(emp.joinDate), 0) / employees.length).toFixed(1)
+    : "0.0";
+
   // Expiring Contracts Alert
   const thirtyDaysFromNow = new Date();
   thirtyDaysFromNow.setDate(thirtyDaysFromNow.getDate() + 30);
@@ -369,6 +537,24 @@ export function Dashboard() {
     const endDate = new Date(emp.contractEndDate);
     return endDate <= thirtyDaysFromNow && endDate > new Date();
   });
+
+  // Overtime Data Calculation
+  const overtimeByDept = employees.reduce((acc, emp) => {
+    if (emp.department && (emp.overtimeMonthly || emp.overtimeYearly)) {
+      if (!acc[emp.department]) acc[emp.department] = { monthly: 0, yearly: 0, count: 0 };
+      acc[emp.department].monthly += (emp.overtimeMonthly || 0);
+      acc[emp.department].yearly += (emp.overtimeYearly || 0);
+      acc[emp.department].count += 1;
+    }
+    return acc;
+  }, {} as Record<string, { monthly: number, yearly: number, count: number }>);
+
+  const dynamicOvertimeData = Object.entries(overtimeByDept).map(([name, data]) => ({
+    name,
+    monthly: data.monthly,
+    yearly: data.yearly,
+    avgMonthly: data.count > 0 ? (data.monthly / data.count).toFixed(1) : 0
+  }));
 
   const handleAddTask = () => {
     if (!newTask.title) return;
@@ -437,13 +623,19 @@ export function Dashboard() {
       case 'kpis':
         return (
           <SortableItem id="kpis" key="kpis">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5" role="region" aria-label="مؤشرات الأداء الرئيسية">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4" role="region" aria-label="مؤشرات الأداء الرئيسية">
               {[
+                { title: 'إجمالي الموظفين', value: `${totalEmployees}`, icon: Users, trend: totalEmployeesTrend, target: null, trendType: totalEmployeesTrendType },
+                { title: 'الموظفين النشطين', value: `${activeEmployees}`, icon: UserCheck, trend: null, target: null, trendType: 'neutral' },
+                { title: 'الموظفين في إجازة', value: `${employeesOnLeave}`, icon: CalendarHeart, trend: null, target: null, trendType: 'neutral' },
                 { title: 'نسبة الالتزام بالحضور', value: `${attendanceRate}%`, icon: Clock, trend: '+1.2%', target: '95%', trendType: 'good' },
                 { title: 'معدل الدوران السنوي', value: `${turnoverRate}%`, icon: turnoverTrendType === 'bad' ? UserMinus : UserCheck, trend: turnoverTrend, target: '10%', trendType: turnoverTrendType },
+                { title: 'عدد الاستقالات', value: `${resignedCount}`, icon: UserMinus, trend: null, target: null, trendType: 'neutral' },
+                { title: 'إجازات الشهر الحالي', value: `${monthlyLeaves}`, icon: CalendarHeart, trend: monthlyLeavesTrend, target: null, trendType: monthlyLeavesTrendType },
+                { title: 'إجازات العام الحالي', value: `${yearlyLeaves}`, icon: CalendarHeart, trend: yearlyLeavesTrend, target: null, trendType: yearlyLeavesTrendType },
                 { title: 'متوسط تقييم الأداء', value: `${avgPerformance}/100`, icon: Activity, trend: '+3 نقاط', target: '85', trendType: 'good' },
                 { title: 'تكلفة الرواتب الشهرية', value: `${(totalSalary).toLocaleString()} د.ل`, icon: DollarSign, trend: '+5%', target: '150,000', trendType: 'neutral' },
-                { title: 'متوسط الأعمار', value: `${avgAge} سنة`, icon: CalendarHeart, trend: null, target: null },
+                { title: 'متوسط الأعمار', value: `${avgAge} سنة`, icon: Users, trend: null, target: null, trendType: 'neutral' },
               ].map((kpi, i) => (
                 <Card key={i} className={cn("group hover:shadow-xl transition-all duration-500 hover:-translate-y-1 cursor-pointer border-l-4 dark:bg-zinc-900 dark:border-zinc-800 rounded-2xl overflow-hidden", accent.borderL)}>
                   <CardHeader className="flex flex-row items-center justify-between pb-2">
@@ -485,13 +677,15 @@ export function Dashboard() {
                   <CardTitle className="dark:text-white">المهام المعلقة</CardTitle>
                   <CardDescription className="dark:text-zinc-400">المهام التي تتطلب إجراءً من الموارد البشرية</CardDescription>
                 </div>
-                <Button 
-                  size="sm" 
-                  className={cn("text-white rounded-xl shadow-lg shadow-violet-500/20", accent.button)}
-                  onClick={() => setIsAddTaskModalOpen(true)}
-                >
-                  إضافة مهمة
-                </Button>
+                {canAddDashboard && (
+                  <Button 
+                    size="sm" 
+                    className={cn("text-white rounded-xl shadow-lg shadow-violet-500/20", accent.button)}
+                    onClick={() => setIsAddTaskModalOpen(true)}
+                  >
+                    إضافة مهمة
+                  </Button>
+                )}
               </CardHeader>
               <CardContent className="flex-1 overflow-y-auto pr-2">
                 <div className="space-y-4">
@@ -504,8 +698,9 @@ export function Dashboard() {
                         className={`flex items-start gap-3 rounded-xl border p-4 transition-all duration-300 ${task.completed ? 'bg-zinc-50 dark:bg-zinc-800/50 opacity-60' : 'bg-white dark:bg-zinc-800 hover:shadow-md dark:hover:bg-zinc-700/50 border-zinc-200 dark:border-zinc-700'}`}
                       >
                         <button 
-                          onClick={() => toggleTask(task.id)}
-                          className={cn("mt-0.5 flex-shrink-0 rounded-full focus:outline-none focus:ring-2 focus:ring-offset-1 transition-all duration-300 hover:scale-125 active:scale-90", accent.ring, task.completed ? 'text-emerald-500 rotate-0' : cn('text-zinc-300 dark:text-zinc-600', `hover:${accent.text}`, 'hover:rotate-12'))}
+                          onClick={() => canEditDashboard && toggleTask(task.id)}
+                          className={cn("mt-0.5 flex-shrink-0 rounded-full focus:outline-none transition-all duration-300", accent.ring, task.completed ? 'text-emerald-500 rotate-0' : cn('text-zinc-300 dark:text-zinc-600', canEditDashboard && `hover:${accent.text}`, canEditDashboard && 'hover:rotate-12 cursor-pointer', !canEditDashboard && 'cursor-default'))}
+                          disabled={!canEditDashboard}
                         >
                           {task.completed ? <CheckCircle2 className="h-5 w-5 transition-transform" aria-hidden="true" /> : <Circle className="h-5 w-5 transition-transform" aria-hidden="true" />}
                         </button>
@@ -514,14 +709,16 @@ export function Dashboard() {
                             <p className={`text-sm font-semibold leading-none ${task.completed ? 'line-through text-zinc-500 dark:text-zinc-400' : 'text-zinc-900 dark:text-white'}`}>
                               {task.title}
                             </p>
-                            <Button 
-                              variant="ghost" 
-                              size="icon" 
-                              className="h-6 w-6 text-zinc-400 hover:text-rose-500 rounded-lg"
-                              onClick={() => deleteTask(task.id)}
-                            >
-                              <CloseIcon className="h-3 w-3" />
-                            </Button>
+                            {canDeleteDashboard && (
+                              <Button 
+                                variant="ghost" 
+                                size="icon" 
+                                className="h-6 w-6 text-zinc-400 hover:text-rose-500 rounded-lg"
+                                onClick={() => deleteTask(task.id)}
+                              >
+                                <CloseIcon className="h-3 w-3" />
+                              </Button>
+                            )}
                           </div>
                           <p className="text-xs text-zinc-500 dark:text-zinc-400 line-clamp-2 leading-relaxed">{task.description}</p>
                           <div className="flex items-center justify-between pt-2">
@@ -588,80 +785,159 @@ export function Dashboard() {
       case 'departments':
         return (
           <SortableItem id="departments" key="departments">
-            <Card className="dark:bg-zinc-900 dark:border-zinc-800 rounded-2xl overflow-hidden shadow-sm">
-              <CardHeader>
-                <CardTitle className="dark:text-white">توزيع الموظفين حسب الإدارة</CardTitle>
-                <CardDescription className="dark:text-zinc-400">التوزيع الحالي للموظفين</CardDescription>
-              </CardHeader>
-              <CardContent className="h-[300px] flex items-center justify-center">
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <Pie
-                      data={dynamicDepartmentData}
-                      cx="50%"
-                      cy="50%"
-                      innerRadius={60}
-                      outerRadius={100}
-                      paddingAngle={5}
-                      dataKey="count"
-                      stroke={theme === 'dark' ? '#18181b' : '#ffffff'}
-                    >
-                      {dynamicDepartmentData.map((entry, index) => (
-                        <Cell key={`cell-${index}`} fill={index === 0 ? accent.fill : COLORS[index % COLORS.length]} />
-                      ))}
-                    </Pie>
-                    <Tooltip 
-                      contentStyle={{ 
-                        borderRadius: '12px', 
-                        border: 'none', 
-                        boxShadow: '0 10px 15px -3px rgb(0 0 0 / 0.1)',
-                        backgroundColor: theme === 'dark' ? '#18181b' : '#ffffff',
-                        color: theme === 'dark' ? '#f4f4f5' : '#18181b'
-                      }}
-                    />
-                    <Legend verticalAlign="bottom" height={36} iconType="circle" wrapperStyle={{ color: theme === 'dark' ? '#71717a' : '#52525b', fontSize: 12 }} />
-                  </PieChart>
-                </ResponsiveContainer>
-              </CardContent>
-            </Card>
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <Card className="dark:bg-zinc-900 dark:border-zinc-800 rounded-2xl overflow-hidden shadow-sm">
+                <CardHeader>
+                  <CardTitle className="dark:text-white">توزيع الموظفين حسب الإدارة</CardTitle>
+                  <CardDescription className="dark:text-zinc-400">التوزيع الحالي للموظفين</CardDescription>
+                </CardHeader>
+                <CardContent className="h-[300px] flex items-center justify-center">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie
+                        data={dynamicDepartmentData}
+                        cx="50%"
+                        cy="50%"
+                        innerRadius={60}
+                        outerRadius={100}
+                        paddingAngle={5}
+                        dataKey="count"
+                        stroke={theme === 'dark' ? '#18181b' : '#ffffff'}
+                        strokeWidth={2}
+                      >
+                        {dynamicDepartmentData.map((entry, index) => (
+                          <Cell key={`cell-${index}`} fill={index === 0 ? accent.fill : COLORS[index % COLORS.length]} />
+                        ))}
+                      </Pie>
+                      <Tooltip 
+                        contentStyle={{ 
+                          borderRadius: '12px', 
+                          border: 'none', 
+                          boxShadow: '0 10px 15px -3px rgb(0 0 0 / 0.1)',
+                          backgroundColor: theme === 'dark' ? '#18181b' : '#ffffff',
+                          color: theme === 'dark' ? '#f4f4f5' : '#18181b'
+                        }}
+                      />
+                      <Legend verticalAlign="bottom" height={36} iconType="circle" wrapperStyle={{ color: theme === 'dark' ? '#71717a' : '#52525b', fontSize: 12 }} />
+                    </PieChart>
+                  </ResponsiveContainer>
+                </CardContent>
+              </Card>
+
+              <Card className="dark:bg-zinc-900 dark:border-zinc-800 rounded-2xl overflow-hidden shadow-sm">
+                <CardHeader>
+                  <CardTitle className="dark:text-white">تحليل الرواتب حسب الإدارة</CardTitle>
+                  <CardDescription className="dark:text-zinc-400">إجمالي ومتوسط الرواتب (د.ل)</CardDescription>
+                </CardHeader>
+                <CardContent className="h-[300px]">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <ComposedChart data={dynamicSalaryByDept} margin={{ top: 20, right: 0, left: 20, bottom: 5 }}>
+                      <defs>
+                        <linearGradient id={`colorSalary-${widget.id}`} x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor={accent.fill} stopOpacity={0.8}/>
+                          <stop offset="95%" stopColor={accent.fill} stopOpacity={0.2}/>
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={theme === 'dark' ? '#27272a' : '#e4e4e7'} />
+                      <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: theme === 'dark' ? '#71717a' : '#52525b', fontSize: 11 }} />
+                      <YAxis yAxisId="left" axisLine={false} tickLine={false} tick={{ fill: theme === 'dark' ? '#71717a' : '#52525b', fontSize: 11 }} />
+                      <YAxis yAxisId="right" orientation="right" axisLine={false} tickLine={false} tick={{ fill: theme === 'dark' ? '#71717a' : '#52525b', fontSize: 11 }} />
+                      <Tooltip 
+                        contentStyle={{ 
+                          borderRadius: '12px', 
+                          border: 'none', 
+                          boxShadow: '0 10px 15px -3px rgb(0 0 0 / 0.1)',
+                          backgroundColor: theme === 'dark' ? '#18181b' : '#ffffff',
+                          color: theme === 'dark' ? '#f4f4f5' : '#18181b'
+                        }}
+                        cursor={{ fill: theme === 'dark' ? '#27272a' : '#f8fafc' }}
+                      />
+                      <Legend iconType="circle" wrapperStyle={{ color: theme === 'dark' ? '#71717a' : '#52525b', fontSize: 12 }} />
+                      <Bar yAxisId="left" dataKey="totalSalary" name="إجمالي الرواتب" fill={`url(#colorSalary-${widget.id})`} radius={[4, 4, 0, 0]} barSize={30} />
+                      <Line yAxisId="right" type="monotone" dataKey="avgSalary" name="متوسط الراتب" stroke="#f59e0b" strokeWidth={3} dot={{ r: 4, fill: '#f59e0b', strokeWidth: 2, stroke: theme === 'dark' ? '#18181b' : '#ffffff' }} activeDot={{ r: 6 }} />
+                    </ComposedChart>
+                  </ResponsiveContainer>
+                </CardContent>
+              </Card>
+            </div>
           </SortableItem>
         );
       case 'nationalities':
         return (
           <SortableItem id="nationalities" key="nationalities">
-            <Card className="dark:bg-slate-900 dark:border-slate-800">
-              <CardHeader className="flex flex-row items-center justify-between pb-2">
-                <div>
-                  <CardTitle className="dark:text-white">توزيع الجنسيات</CardTitle>
-                  <CardDescription className="dark:text-slate-400">أبرز الجنسيات في الشركة</CardDescription>
-                </div>
-                <Globe className={cn("h-5 w-5", accent.text)} />
-              </CardHeader>
-              <CardContent className="h-[300px]">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={dynamicNationalityData} layout="vertical" margin={{ top: 20, right: 30, left: 0, bottom: 5 }}>
-                    <CartesianGrid strokeDasharray="3 3" horizontal={true} vertical={false} stroke={theme === 'dark' ? '#1e293b' : '#e2e8f0'} />
-                    <XAxis type="number" hide />
-                    <YAxis dataKey="name" type="category" axisLine={false} tickLine={false} tick={{ fill: theme === 'dark' ? '#94a3b8' : '#64748b', fontSize: 12 }} width={80} />
-                    <Tooltip 
-                      contentStyle={{ 
-                        borderRadius: '8px', 
-                        border: 'none', 
-                        boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)',
-                        backgroundColor: theme === 'dark' ? '#0f172a' : '#ffffff',
-                        color: theme === 'dark' ? '#f8fafc' : '#0f172a'
-                      }}
-                      cursor={{ fill: theme === 'dark' ? '#1e293b' : '#f1f5f9' }}
-                    />
-                    <Bar dataKey="count" name="العدد" fill={accent.fill} radius={[0, 4, 4, 0]} barSize={20}>
-                      {dynamicNationalityData.map((entry, index) => (
-                        <Cell key={`cell-${index}`} fill={index === 0 ? accent.fill : COLORS[index % COLORS.length]} />
-                      ))}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
-              </CardContent>
-            </Card>
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <Card className="dark:bg-slate-900 dark:border-slate-800">
+                <CardHeader className="flex flex-row items-center justify-between pb-2">
+                  <div>
+                    <CardTitle className="dark:text-white">توزيع الجنسيات</CardTitle>
+                    <CardDescription className="dark:text-slate-400">أبرز الجنسيات في الشركة</CardDescription>
+                  </div>
+                  <Globe className={cn("h-5 w-5", accent.text)} />
+                </CardHeader>
+                <CardContent className="h-[300px]">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={dynamicNationalityData} layout="vertical" margin={{ top: 20, right: 30, left: 0, bottom: 5 }}>
+                      <CartesianGrid strokeDasharray="3 3" horizontal={true} vertical={false} stroke={theme === 'dark' ? '#1e293b' : '#e2e8f0'} />
+                      <XAxis type="number" hide />
+                      <YAxis dataKey="name" type="category" axisLine={false} tickLine={false} tick={{ fill: theme === 'dark' ? '#94a3b8' : '#64748b', fontSize: 12 }} width={80} />
+                      <Tooltip 
+                        contentStyle={{ 
+                          borderRadius: '8px', 
+                          border: 'none', 
+                          boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)',
+                          backgroundColor: theme === 'dark' ? '#0f172a' : '#ffffff',
+                          color: theme === 'dark' ? '#f8fafc' : '#0f172a'
+                        }}
+                        cursor={{ fill: theme === 'dark' ? '#1e293b' : '#f1f5f9' }}
+                      />
+                      <Bar dataKey="count" name="العدد" fill={accent.fill} radius={[0, 4, 4, 0]} barSize={20}>
+                        {dynamicNationalityData.map((entry, index) => (
+                          <Cell key={`cell-${index}`} fill={index === 0 ? accent.fill : COLORS[index % COLORS.length]} />
+                        ))}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </CardContent>
+              </Card>
+
+              <Card className="dark:bg-zinc-900 dark:border-zinc-800 rounded-2xl overflow-hidden shadow-sm">
+                <CardHeader>
+                  <CardTitle className="dark:text-white">تحليل أنواع الإجازات</CardTitle>
+                  <CardDescription className="dark:text-zinc-400">توزيع الإجازات المعتمدة حسب النوع</CardDescription>
+                </CardHeader>
+                <CardContent className="h-[300px] flex items-center justify-center">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie
+                        data={dynamicLeaveTypesData}
+                        cx="50%"
+                        cy="50%"
+                        outerRadius={100}
+                        dataKey="count"
+                        stroke={theme === 'dark' ? '#18181b' : '#ffffff'}
+                        strokeWidth={2}
+                        label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
+                        labelLine={false}
+                      >
+                        {dynamicLeaveTypesData.map((entry, index) => (
+                          <Cell key={`cell-${index}`} fill={index === 0 ? accent.fill : COLORS[index % COLORS.length]} />
+                        ))}
+                      </Pie>
+                      <Tooltip 
+                        contentStyle={{ 
+                          borderRadius: '12px', 
+                          border: 'none', 
+                          boxShadow: '0 10px 15px -3px rgb(0 0 0 / 0.1)',
+                          backgroundColor: theme === 'dark' ? '#18181b' : '#ffffff',
+                          color: theme === 'dark' ? '#f4f4f5' : '#18181b'
+                        }}
+                      />
+                      <Legend verticalAlign="bottom" height={36} iconType="circle" wrapperStyle={{ color: theme === 'dark' ? '#71717a' : '#52525b', fontSize: 12 }} />
+                    </PieChart>
+                  </ResponsiveContainer>
+                </CardContent>
+              </Card>
+            </div>
           </SortableItem>
         );
       case 'performance':
@@ -694,6 +970,78 @@ export function Dashboard() {
                     <Bar dataKey="low" name="يحتاج تحسين" stackId="a" fill="#f43f5e" radius={[4, 4, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
+              </CardContent>
+            </Card>
+          </SortableItem>
+        );
+      case 'monthlyReport':
+        return (
+          <SortableItem id="monthlyReport" key="monthlyReport">
+            <Card className="dark:bg-zinc-900 dark:border-zinc-800 rounded-2xl overflow-hidden shadow-sm">
+              <CardHeader>
+                <CardTitle className="dark:text-white">التقرير الشهري</CardTitle>
+                <CardDescription className="dark:text-zinc-400">ملخص التعيينات والاستقالات ومتوسط مدة الخدمة ({avgTenure} سنة)</CardDescription>
+              </CardHeader>
+              <CardContent className="h-[300px]">
+                <ResponsiveContainer width="100%" height="100%">
+                  <ComposedChart data={monthlyReportData} margin={{ top: 20, right: 0, left: 30, bottom: 5 }}>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={theme === 'dark' ? '#27272a' : '#e4e4e7'} />
+                    <XAxis dataKey="month" axisLine={false} tickLine={false} tick={{ fill: theme === 'dark' ? '#71717a' : '#52525b', fontSize: 11 }} />
+                    <YAxis axisLine={false} tickLine={false} tick={{ fill: theme === 'dark' ? '#71717a' : '#52525b', fontSize: 11 }} orientation="right" />
+                    <Tooltip 
+                      contentStyle={{ 
+                        borderRadius: '12px', 
+                        border: 'none', 
+                        boxShadow: '0 10px 15px -3px rgb(0 0 0 / 0.1)',
+                        backgroundColor: theme === 'dark' ? '#18181b' : '#ffffff',
+                        color: theme === 'dark' ? '#f4f4f5' : '#18181b'
+                      }}
+                      cursor={{ fill: theme === 'dark' ? '#27272a' : '#f8fafc' }}
+                    />
+                    <Legend iconType="circle" wrapperStyle={{ color: theme === 'dark' ? '#71717a' : '#52525b', fontSize: 12 }} />
+                    <Bar dataKey="hired" name="التعيينات" fill={accent.fill} radius={[4, 4, 0, 0]} barSize={30} />
+                    <Line type="monotone" dataKey="departed" name="الاستقالات" stroke="#f43f5e" strokeWidth={3} dot={{ r: 4, fill: '#f43f5e', strokeWidth: 2, stroke: theme === 'dark' ? '#18181b' : '#ffffff' }} activeDot={{ r: 6 }} />
+                  </ComposedChart>
+                </ResponsiveContainer>
+              </CardContent>
+            </Card>
+          </SortableItem>
+        );
+      case 'overtime':
+        return (
+          <SortableItem id="overtime" key="overtime">
+            <Card className="dark:bg-zinc-900 dark:border-zinc-800 rounded-2xl overflow-hidden shadow-sm">
+              <CardHeader>
+                <CardTitle className="dark:text-white">تحليل الساعات الإضافية</CardTitle>
+                <CardDescription className="dark:text-zinc-400">الساعات الإضافية الشهرية والسنوية حسب الإدارة</CardDescription>
+              </CardHeader>
+              <CardContent className="h-[300px]">
+                {dynamicOvertimeData.length > 0 ? (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={dynamicOvertimeData} margin={{ top: 20, right: 0, left: 30, bottom: 5 }}>
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={theme === 'dark' ? '#27272a' : '#e4e4e7'} />
+                      <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: theme === 'dark' ? '#71717a' : '#52525b', fontSize: 11 }} />
+                      <YAxis axisLine={false} tickLine={false} tick={{ fill: theme === 'dark' ? '#71717a' : '#52525b', fontSize: 11 }} orientation="right" />
+                      <Tooltip 
+                        contentStyle={{ 
+                          borderRadius: '12px', 
+                          border: 'none', 
+                          boxShadow: '0 10px 15px -3px rgb(0 0 0 / 0.1)',
+                          backgroundColor: theme === 'dark' ? '#18181b' : '#ffffff',
+                          color: theme === 'dark' ? '#f4f4f5' : '#18181b'
+                        }}
+                        cursor={{ fill: theme === 'dark' ? '#27272a' : '#f8fafc' }}
+                      />
+                      <Legend iconType="circle" wrapperStyle={{ color: theme === 'dark' ? '#71717a' : '#52525b', fontSize: 12 }} />
+                      <Bar dataKey="monthly" name="شهري (إجمالي)" fill={accent.fill} radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="yearly" name="سنوي (إجمالي)" fill="#f59e0b" radius={[4, 4, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <div className="flex items-center justify-center h-full text-zinc-500 dark:text-zinc-400">
+                    لا توجد بيانات ساعات إضافية مسجلة
+                  </div>
+                )}
               </CardContent>
             </Card>
           </SortableItem>
@@ -818,54 +1166,62 @@ export function Dashboard() {
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="space-y-3">
-                {dashboardWidgets.map((widget) => (
-                  <div 
-                    key={widget.id} 
-                    className="flex flex-col gap-3 p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 hover:bg-slate-50 dark:hover:bg-slate-900 transition-colors"
-                  >
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-3">
-                        <div className={cn("p-1.5 rounded text-white", getAccentClasses(widget.accentColor).button)}>
-                          <Activity className="h-4 w-4" />
-                        </div>
-                        <span className="text-sm font-medium dark:text-slate-200">{widget.title}</span>
-                      </div>
-                      <button
-                        onClick={() => toggleWidgetVisibility(widget.id)}
-                        className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 ${widget.visible ? 'bg-indigo-600' : 'bg-slate-200 dark:bg-slate-800'}`}
-                        aria-label={widget.visible ? `إخفاء ${widget.title}` : `إظهار ${widget.title}`}
-                      >
-                        <span
-                          className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${widget.visible ? 'translate-x-6' : 'translate-x-1'}`}
-                        />
-                      </button>
-                    </div>
-                    
-                    {widget.visible && (
-                      <div className="flex items-center gap-2 pt-1 border-t border-slate-100 dark:border-slate-800 mt-1">
-                        <span className="text-[10px] text-slate-500 dark:text-slate-400 ml-2">لون التمييز:</span>
-                        <div className="flex gap-1.5">
-                          {ACCENT_COLORS.map((color) => (
-                            <button
-                              key={color.value}
-                              onClick={() => updateWidgetColor(widget.id, color.value)}
-                              className={cn(
-                                "h-5 w-5 rounded-full border-2 transition-all",
-                                color.class,
-                                widget.accentColor === color.value 
-                                  ? "border-slate-900 dark:border-white scale-110 shadow-sm" 
-                                  : "border-transparent hover:scale-110"
-                              )}
-                              title={color.name}
+              <DndContext 
+                sensors={sensors}
+                collisionDetection={closestCenter}
+                onDragEnd={handleDragEnd}
+              >
+                <SortableContext 
+                  items={dashboardWidgets.map(w => w.id)}
+                  strategy={verticalListSortingStrategy}
+                >
+                  <div className="space-y-3">
+                    {dashboardWidgets.map((widget) => (
+                      <SortableModalItem key={widget.id} id={widget.id}>
+                        <div className="flex items-center justify-between pl-2">
+                          <div className="flex items-center gap-3">
+                            <div className={cn("p-1.5 rounded text-white mr-6", getAccentClasses(widget.accentColor).button)}>
+                              <Activity className="h-4 w-4" />
+                            </div>
+                            <span className="text-sm font-medium dark:text-slate-200">{widget.title}</span>
+                          </div>
+                          <button
+                            onClick={() => toggleWidgetVisibility(widget.id)}
+                            className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 ${widget.visible ? 'bg-indigo-600' : 'bg-slate-200 dark:bg-slate-800'}`}
+                            aria-label={widget.visible ? `إخفاء ${widget.title}` : `إظهار ${widget.title}`}
+                          >
+                            <span
+                              className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${widget.visible ? 'translate-x-6' : 'translate-x-1'}`}
                             />
-                          ))}
+                          </button>
                         </div>
-                      </div>
-                    )}
+                        
+                        {widget.visible && (
+                          <div className="flex items-center gap-2 pt-1 border-t border-slate-100 dark:border-slate-800 mt-1">
+                            <span className="text-[10px] text-slate-500 dark:text-slate-400 ml-2">لون التمييز:</span>
+                            <div className="flex gap-1.5">
+                              {ACCENT_COLORS.map((color) => (
+                                <button
+                                  key={color.value}
+                                  onClick={() => updateWidgetColor(widget.id, color.value)}
+                                  className={cn(
+                                    "h-5 w-5 rounded-full border-2 transition-all",
+                                    color.class,
+                                    widget.accentColor === color.value 
+                                      ? "border-slate-900 dark:border-white scale-110 shadow-sm" 
+                                      : "border-transparent hover:scale-110"
+                                  )}
+                                  title={color.name}
+                                />
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </SortableModalItem>
+                    ))}
                   </div>
-                ))}
-              </div>
+                </SortableContext>
+              </DndContext>
               <div className="pt-4 flex justify-end">
                 <Button onClick={() => setIsCustomizeModalOpen(false)} className="bg-indigo-600 hover:bg-indigo-700 text-white">
                   إغلاق وحفظ
