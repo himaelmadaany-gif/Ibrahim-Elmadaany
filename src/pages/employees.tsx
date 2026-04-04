@@ -27,7 +27,7 @@ const initialEmployees = [
 
 export function Employees() {
   const navigate = useNavigate();
-  const { employees, addEmployee, addEmployees, updateEmployee, deleteEmployee, departments, theme, currentUser, hasPermission } = useAppContext();
+  const { employees, companies, addEmployee, addEmployees, updateEmployee, deleteEmployee, departments, theme, currentUser, hasPermission } = useAppContext();
   const [searchTerm, setSearchTerm] = React.useState('');
   const [selectedEmployees, setSelectedEmployees] = React.useState<string[]>([]);
   const [isAddModalOpen, setIsAddModalOpen] = React.useState(false);
@@ -47,14 +47,14 @@ export function Employees() {
   const fileInputRef = React.useRef<HTMLInputElement>(null);
   
   const [newEmployee, setNewEmployee] = React.useState({
-    name: '', role: '', department: 'الهندسة', email: '', phone: '', joinDate: '', status: 'نشط', nationality: '', country: '', city: '', dob: '', salary: '', bankAccount: '', contractType: 'سنوي', contractEndDate: '', overtimeMonthly: 0, overtimeYearly: 0
+    name: '', role: '', department: 'الهندسة', companyId: '', email: '', phone: '', joinDate: '', status: 'نشط', nationality: '', country: '', city: '', dob: '', salary: '', bankAccount: '', contractType: 'سنوي', contractEndDate: '', overtimeMonthly: 0, overtimeYearly: 0
   });
 
   const handleAddEmployee = (e: React.FormEvent) => {
     e.preventDefault();
     addEmployee({ ...newEmployee, salary: Number(newEmployee.salary) } as Omit<Employee, 'id'>);
     setIsAddModalOpen(false);
-    setNewEmployee({ name: '', role: '', department: 'الهندسة', email: '', phone: '', joinDate: '', status: 'نشط', nationality: '', country: '', city: '', dob: '', salary: '', bankAccount: '', contractType: 'سنوي', contractEndDate: '', overtimeMonthly: 0, overtimeYearly: 0 });
+    setNewEmployee({ name: '', role: '', department: 'الهندسة', companyId: '', email: '', phone: '', joinDate: '', status: 'نشط', nationality: '', country: '', city: '', dob: '', salary: '', bankAccount: '', contractType: 'سنوي', contractEndDate: '', overtimeMonthly: 0, overtimeYearly: 0 });
   };
 
   const handleEditEmployee = (e: React.FormEvent) => {
@@ -135,6 +135,7 @@ export function Employees() {
               name: name,
               role: getValue(['المسمى الوظيفي', 'الوظيفة', 'المنصب', 'role', 'Role', 'Job Title', 'Title']) || 'غير محدد',
               department: getValue(['القسم', 'الإدارة', 'القطاع', 'department', 'Department', 'Dept']) || 'غير محدد',
+              companyId: getValue(['الشركة', 'الشركة التابعة', 'company', 'Company', 'companyId']) || '',
               status: getValue(['الحالة', 'حالة الموظف', 'status', 'Status']) || 'نشط',
               joinDate: parseDate(getValue(['تاريخ الانضمام', 'تاريخ التعيين', 'تاريخ المباشرة', 'joinDate', 'Join Date', 'Hire Date'])) || new Date().toISOString().split('T')[0],
               email: getValue(['البريد الإلكتروني', 'الايميل', 'البريد', 'email', 'Email', 'E-mail']),
@@ -184,6 +185,7 @@ export function Employees() {
         'الاسم': 'أحمد خالد',
         'المسمى الوظيفي': 'مهندس برمجيات',
         'القسم': 'الهندسة',
+        'الشركة التابعة': '',
         'الحالة': 'نشط',
         'تاريخ الانضمام': '2024-01-01',
         'البريد الإلكتروني': 'ahmed@example.com',
@@ -212,6 +214,7 @@ export function Employees() {
       'الاسم': emp.name,
       'المسمى الوظيفي': emp.role,
       'القسم': emp.department,
+      'الشركة التابعة': companies.find(c => c.id === emp.companyId)?.name || '',
       'الحالة': emp.status,
       'تاريخ الانضمام': emp.joinDate,
       'البريد الإلكتروني': emp.email,
@@ -420,6 +423,7 @@ export function Employees() {
               <TableHead className="w-[100px] text-right dark:text-zinc-400">الرقم</TableHead>
               <TableHead className="text-right dark:text-zinc-400">الموظف</TableHead>
               <TableHead className="text-right dark:text-zinc-400">الإدارة</TableHead>
+              <TableHead className="text-right dark:text-zinc-400">الشركة التابعة</TableHead>
               <TableHead className="text-right dark:text-zinc-400">معلومات الاتصال</TableHead>
               <TableHead className="text-right dark:text-zinc-400">تاريخ الانضمام</TableHead>
               <TableHead className="text-right dark:text-zinc-400">إضافي (شهر/سنة)</TableHead>
@@ -462,6 +466,11 @@ export function Employees() {
                 <TableCell>
                   <span className="inline-flex items-center rounded-lg bg-zinc-100 dark:bg-zinc-800 px-2.5 py-1 text-xs font-bold text-zinc-600 dark:text-zinc-400 ring-1 ring-inset ring-zinc-500/10 dark:ring-zinc-700">
                     {emp.department}
+                  </span>
+                </TableCell>
+                <TableCell>
+                  <span className="inline-flex items-center rounded-lg bg-violet-50 dark:bg-violet-900/20 px-2.5 py-1 text-xs font-bold text-violet-600 dark:text-violet-400 ring-1 ring-inset ring-violet-500/10 dark:ring-violet-700">
+                    {companies.find(c => c.id === emp.companyId)?.name || 'غير محدد'}
                   </span>
                 </TableCell>
                 <TableCell>
@@ -659,9 +668,19 @@ export function Employees() {
                     <Input required value={newEmployee.role} onChange={e => setNewEmployee({...newEmployee, role: e.target.value})} placeholder="مثال: مطور واجهات" className="dark:bg-zinc-800 dark:border-zinc-700 dark:text-white rounded-xl" />
                   </div>
                   <div className="space-y-2">
+                    <label className="text-sm font-bold text-zinc-700 dark:text-zinc-300">الشركة التابعة</label>
+                    <select className="flex h-10 w-full rounded-xl border border-zinc-200 dark:border-zinc-700 bg-transparent dark:bg-zinc-800 px-3 py-2 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 dark:text-white" value={newEmployee.companyId} onChange={e => setNewEmployee({...newEmployee, companyId: e.target.value, department: ''})}>
+                      <option value="">المركز الرئيسي</option>
+                      {companies.map((company) => (
+                        <option key={company.id} value={company.id}>{company.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="space-y-2">
                     <label className="text-sm font-bold text-zinc-700 dark:text-zinc-300">الإدارة</label>
                     <select required className="flex h-10 w-full rounded-xl border border-zinc-200 dark:border-zinc-700 bg-transparent dark:bg-zinc-800 px-3 py-2 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 dark:text-white" value={newEmployee.department} onChange={e => setNewEmployee({...newEmployee, department: e.target.value})}>
-                      {departments.map((dept, index) => (
+                      <option value="" disabled>اختر الإدارة</option>
+                      {departments.filter(d => d.companyId === newEmployee.companyId || (!d.companyId && !newEmployee.companyId)).map((dept, index) => (
                         <option key={`${dept.id}-${index}`} value={dept.name}>{dept.name}</option>
                       ))}
                     </select>
@@ -760,9 +779,19 @@ export function Employees() {
                     <Input required value={editingEmployee.role} onChange={e => setEditingEmployee({...editingEmployee, role: e.target.value})} className="dark:bg-slate-800 dark:border-slate-700 dark:text-white" />
                   </div>
                   <div className="space-y-1.5">
+                    <label className="text-sm font-medium text-slate-700 dark:text-slate-300">الشركة التابعة</label>
+                    <select className="flex h-9 w-full rounded-md border border-slate-200 dark:border-slate-700 bg-transparent dark:bg-slate-800 px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-indigo-500 dark:text-white" value={editingEmployee.companyId || ''} onChange={e => setEditingEmployee({...editingEmployee, companyId: e.target.value, department: ''})}>
+                      <option value="">المركز الرئيسي</option>
+                      {companies.map((company) => (
+                        <option key={company.id} value={company.id}>{company.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="space-y-1.5">
                     <label className="text-sm font-medium text-slate-700 dark:text-slate-300">الإدارة</label>
                     <select required className="flex h-9 w-full rounded-md border border-slate-200 dark:border-slate-700 bg-transparent dark:bg-slate-800 px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-indigo-500 dark:text-white" value={editingEmployee.department} onChange={e => setEditingEmployee({...editingEmployee, department: e.target.value})}>
-                      {departments.map((dept, index) => (
+                      <option value="" disabled>اختر الإدارة</option>
+                      {departments.filter(d => d.companyId === editingEmployee.companyId || (!d.companyId && !editingEmployee.companyId)).map((dept, index) => (
                         <option key={`${dept.id}-${index}`} value={dept.name}>{dept.name}</option>
                       ))}
                     </select>

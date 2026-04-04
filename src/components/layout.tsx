@@ -1,9 +1,10 @@
 import React from 'react';
-import { NavLink, Outlet } from 'react-router-dom';
+import { NavLink, Outlet, Link } from 'react-router-dom';
 import { 
   LayoutDashboard, 
   Users, 
   Briefcase, 
+  Building,
   CalendarDays, 
   Clock, 
   GraduationCap, 
@@ -35,6 +36,7 @@ import { PdfExport } from '@/components/PdfExport';
 const navItems = [
   { name: 'لوحة القيادة', href: '/', icon: LayoutDashboard, permission: 'dashboard' },
   { name: 'الهيكل التنظيمي', href: '/organization', icon: Briefcase, permission: 'organization' },
+  { name: 'الشركات التابعة', href: '/companies', icon: Building, permission: 'companies' },
   { name: 'شؤون الموظفين', href: '/employees', icon: Users, permission: 'employees' },
   { name: 'التوظيف الذكي', href: '/recruitment', icon: BrainCircuit, permission: 'recruitment' },
   { name: 'إدارة العقود', href: '/contracts', icon: FileSignature, permission: 'contracts' },
@@ -243,9 +245,11 @@ export function Layout() {
                       )}
                     </div>
                     <div className="p-3 border-t border-zinc-200 dark:border-zinc-800 text-center bg-zinc-50/50 dark:bg-zinc-800/50">
-                      <Button variant="ghost" size="sm" className="text-xs w-full text-zinc-500 dark:text-zinc-400 hover:text-violet-600 dark:hover:text-violet-400">
-                        عرض كافة التنبيهات
-                      </Button>
+                      <Link to="/notifications" onClick={() => setNotificationsOpen(false)}>
+                        <Button variant="ghost" size="sm" className="text-xs w-full text-zinc-500 dark:text-zinc-400 hover:text-violet-600 dark:hover:text-violet-400">
+                          عرض كافة التنبيهات
+                        </Button>
+                      </Link>
                     </div>
                   </div>
                 </>

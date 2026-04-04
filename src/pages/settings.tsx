@@ -15,29 +15,55 @@ import {
 } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Search, Plus, Building, Edit, Trash2, X, Users, Key, AlertTriangle } from 'lucide-react';
+import { 
+  Search, Plus, Building, Edit, Trash2, X, Users, Key, AlertTriangle,
+  LayoutDashboard, Briefcase, Building2, UserPlus, FileSignature, 
+  HeartPulse, FileBox, UserCheck, Clock, CalendarClock, CalendarDays, 
+  TrendingUp, GraduationCap, FileText, Settings as SettingsIcon
+} from 'lucide-react';
 import { useAppContext, User, UserRole, AVAILABLE_MODULES, getDefaultPermissions } from '@/context/AppContext';
 
+const moduleIcons: Record<string, React.ElementType> = {
+  dashboard: LayoutDashboard,
+  organization: Briefcase,
+  companies: Building2,
+  employees: Users,
+  recruitment: UserPlus,
+  contracts: FileSignature,
+  disciplinary: AlertTriangle,
+  wellness: HeartPulse,
+  records: FileBox,
+  onboarding: UserCheck,
+  attendance: Clock,
+  timesheets: CalendarClock,
+  leave: CalendarDays,
+  performance: TrendingUp,
+  training: GraduationCap,
+  templates: FileText,
+  settings: SettingsIcon,
+};
+
 export function Settings() {
-  const { departments, addDepartment, updateDepartment, deleteDepartment, employees, registeredUsers, registerUser, updateUserRole, updateUserPermissions, deleteUser } = useAppContext();
+  const { departments, addDepartment, updateDepartment, deleteDepartment, employees, registeredUsers, registerUser, updateUserRole, updateUserPermissions, deleteUser, companies } = useAppContext();
   const [activeTab, setActiveTab] = useState<'departments' | 'users'>('departments');
   const [searchTerm, setSearchTerm] = useState('');
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [editingDept, setEditingDept] = useState<any>(null);
-  const [newDept, setNewDept] = useState({ name: '', managerId: '' });
+  const [newDept, setNewDept] = useState({ name: '', managerId: '', companyId: '' });
 
   const [isAddUserModalOpen, setIsAddUserModalOpen] = useState(false);
   const [isEditUserModalOpen, setIsEditUserModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<User | null>(null);
   const [editingPermissions, setEditingPermissions] = useState<string[]>([]);
   const [newUser, setNewUser] = useState({ name: '', email: '', role: 'Employee' as UserRole });
+  const [newUserPermissions, setNewUserPermissions] = useState<string[]>(getDefaultPermissions('Employee'));
 
   const handleAddDept = (e: React.FormEvent) => {
     e.preventDefault();
     addDepartment(newDept);
     setIsAddModalOpen(false);
-    setNewDept({ name: '', managerId: '' });
+    setNewDept({ name: '', managerId: '', companyId: '' });
   };
 
   const handleEditDept = (e: React.FormEvent) => {
@@ -72,9 +98,10 @@ export function Settings() {
 
   const handleAddUser = (e: React.FormEvent) => {
     e.preventDefault();
-    registerUser(newUser);
+    registerUser({ ...newUser, permissions: newUserPermissions });
     setIsAddUserModalOpen(false);
     setNewUser({ name: '', email: '', role: 'Employee' });
+    setNewUserPermissions(getDefaultPermissions('Employee'));
     alert('تم إنشاء الحساب بنجاح.');
   };
 
@@ -161,6 +188,7 @@ export function Settings() {
             <TableHeader>
               <TableRow className="bg-slate-50 dark:bg-slate-800/50 hover:bg-slate-50 dark:hover:bg-slate-800/50 border-slate-200 dark:border-slate-800">
                 <TableHead className="text-right dark:text-slate-400">القسم</TableHead>
+                <TableHead className="text-right dark:text-slate-400">الشركة التابعة</TableHead>
                 <TableHead className="text-right dark:text-slate-400">المدير المسؤول</TableHead>
                 <TableHead className="text-right dark:text-slate-400">عدد الموظفين</TableHead>
                 <TableHead className="text-right w-[100px] dark:text-slate-400">إجراءات</TableHead>
@@ -169,10 +197,16 @@ export function Settings() {
             <TableBody>
               {filteredDepts.map((dept, index) => {
                 const manager = employees.find(e => e.id === dept.managerId);
-                const empCount = employees.filter(e => e.department === dept.name).length;
+                const company = companies.find(c => c.id === dept.companyId);
+                const empCount = employees.filter(e => e.department === dept.name && (!dept.companyId || e.companyId === dept.companyId)).length;
                 return (
                   <TableRow key={`${dept.id}-${index}`} className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors border-slate-200 dark:border-slate-800">
                     <TableCell className="font-medium text-slate-900 dark:text-white">{dept.name}</TableCell>
+                    <TableCell className="text-slate-600 dark:text-slate-400">
+                      <span className="inline-flex items-center rounded-lg bg-indigo-50 dark:bg-indigo-900/20 px-2.5 py-1 text-xs font-bold text-indigo-600 dark:text-indigo-400 ring-1 ring-inset ring-indigo-500/10 dark:ring-indigo-700">
+                        {company ? company.name : 'المركز الرئيسي'}
+                      </span>
+                    </TableCell>
                     <TableCell className="text-slate-600 dark:text-slate-400">{manager ? manager.name : 'غير محدد'}</TableCell>
                     <TableCell className="text-slate-600 dark:text-slate-400">{empCount} موظف</TableCell>
                     <TableCell>
@@ -316,6 +350,19 @@ export function Settings() {
                   <Input required value={newDept.name} onChange={e => setNewDept({...newDept, name: e.target.value})} placeholder="مثال: تقنية المعلومات" className="dark:bg-zinc-800 dark:border-zinc-700 dark:text-white rounded-xl" />
                 </div>
                 <div className="space-y-2">
+                  <label className="text-sm font-bold text-zinc-700 dark:text-zinc-300">الشركة التابعة</label>
+                  <select 
+                    className="flex h-10 w-full rounded-xl border border-zinc-200 dark:border-zinc-700 bg-transparent dark:bg-zinc-800 px-3 py-2 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 dark:text-white" 
+                    value={newDept.companyId || ''} 
+                    onChange={e => setNewDept({...newDept, companyId: e.target.value})}
+                  >
+                    <option value="" className="dark:bg-zinc-800">بدون شركة تابعة (المركز الرئيسي)</option>
+                    {companies.map(company => (
+                      <option key={company.id} value={company.id} className="dark:bg-zinc-800">{company.name}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-2">
                   <label className="text-sm font-bold text-zinc-700 dark:text-zinc-300">المدير المسؤول</label>
                   <select 
                     className="flex h-10 w-full rounded-xl border border-zinc-200 dark:border-zinc-700 bg-transparent dark:bg-zinc-800 px-3 py-2 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 dark:text-white" 
@@ -353,6 +400,19 @@ export function Settings() {
                 <div className="space-y-2">
                   <label className="text-sm font-bold text-zinc-700 dark:text-zinc-300">اسم القسم</label>
                   <Input required value={editingDept.name} onChange={e => setEditingDept({...editingDept, name: e.target.value})} className="dark:bg-zinc-800 dark:border-zinc-700 dark:text-white rounded-xl" />
+                </div>
+                <div className="space-y-2">
+                  <label className="text-sm font-bold text-zinc-700 dark:text-zinc-300">الشركة التابعة</label>
+                  <select 
+                    className="flex h-10 w-full rounded-xl border border-zinc-200 dark:border-zinc-700 bg-transparent dark:bg-zinc-800 px-3 py-2 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 dark:text-white" 
+                    value={editingDept.companyId || ''} 
+                    onChange={e => setEditingDept({...editingDept, companyId: e.target.value})}
+                  >
+                    <option value="" className="dark:bg-zinc-800">بدون شركة تابعة (المركز الرئيسي)</option>
+                    {companies.map(company => (
+                      <option key={company.id} value={company.id} className="dark:bg-zinc-800">{company.name}</option>
+                    ))}
+                  </select>
                 </div>
                 <div className="space-y-2">
                   <label className="text-sm font-bold text-zinc-700 dark:text-zinc-300">المدير المسؤول</label>
@@ -398,11 +458,15 @@ export function Settings() {
                   <Input required type="email" value={newUser.email} onChange={e => setNewUser({...newUser, email: e.target.value})} dir="ltr" className="text-left dark:bg-zinc-800 dark:border-zinc-700 dark:text-white rounded-xl" />
                 </div>
                 <div className="space-y-2">
-                  <label className="text-sm font-bold text-zinc-700 dark:text-zinc-300">الصلاحية</label>
+                  <label className="text-sm font-bold text-zinc-700 dark:text-zinc-300">الصلاحية الأساسية</label>
                   <select 
                     className="flex h-10 w-full rounded-xl border border-zinc-200 dark:border-zinc-700 bg-transparent dark:bg-zinc-800 px-3 py-2 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 dark:text-white" 
                     value={newUser.role} 
-                    onChange={e => setNewUser({...newUser, role: e.target.value as UserRole})}
+                    onChange={e => {
+                      const newRole = e.target.value as UserRole;
+                      setNewUser({...newUser, role: newRole});
+                      setNewUserPermissions(getDefaultPermissions(newRole));
+                    }}
                   >
                     <option value="Pending" className="dark:bg-zinc-800">قيد الانتظار (Pending)</option>
                     <option value="Employee" className="dark:bg-zinc-800">موظف (Employee)</option>
@@ -410,6 +474,73 @@ export function Settings() {
                     <option value="HR" className="dark:bg-zinc-800">موارد بشرية (HR)</option>
                     <option value="Admin" className="dark:bg-zinc-800">مدير نظام (Admin)</option>
                   </select>
+                </div>
+                
+                <div className="space-y-3 pt-2 border-t border-zinc-200 dark:border-zinc-800">
+                  <div className="flex items-center justify-between">
+                    <label className="text-sm font-bold text-zinc-700 dark:text-zinc-300">صلاحيات الوصول المخصصة</label>
+                    <Button 
+                      type="button" 
+                      variant="ghost" 
+                      size="sm" 
+                      className="text-xs h-7 text-violet-600 dark:text-violet-400"
+                      onClick={() => setNewUserPermissions(getDefaultPermissions(newUser.role))}
+                    >
+                      إعادة للوضع الافتراضي
+                    </Button>
+                  </div>
+                  <div className="overflow-x-auto max-h-[300px] overflow-y-auto">
+                    <table className="w-full text-sm text-right">
+                      <thead className="sticky top-0 bg-white dark:bg-zinc-900 z-10">
+                        <tr className="border-b border-zinc-200 dark:border-zinc-800">
+                          <th className="pb-2 font-medium text-zinc-500">القسم</th>
+                          <th className="pb-2 font-medium text-zinc-500 text-center">عرض</th>
+                          <th className="pb-2 font-medium text-zinc-500 text-center">إضافة</th>
+                          <th className="pb-2 font-medium text-zinc-500 text-center">تعديل</th>
+                          <th className="pb-2 font-medium text-zinc-500 text-center">حذف</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {AVAILABLE_MODULES.map(module => {
+                          const Icon = moduleIcons[module.id] || SettingsIcon;
+                          return (
+                          <tr key={module.id} className="border-b border-zinc-100 dark:border-zinc-800/50 last:border-0">
+                            <td className="py-2 text-zinc-700 dark:text-zinc-300">
+                              <div className="flex items-center gap-2">
+                                <Icon className="h-4 w-4 text-violet-600 dark:text-violet-400" />
+                                <span>{module.label}</span>
+                              </div>
+                            </td>
+                            {['view', 'add', 'edit', 'delete'].map(action => {
+                              const permString = `${module.id}.${action}`;
+                              const isAvailable = module.actions.includes(action);
+                              return (
+                                <td key={action} className="py-2 text-center">
+                                  {isAvailable ? (
+                                    <input 
+                                      type="checkbox" 
+                                      className="rounded border-zinc-300 text-violet-600 focus:ring-violet-600 dark:border-zinc-700 dark:bg-zinc-800 dark:checked:bg-violet-600"
+                                      checked={newUserPermissions.includes(permString) || (action === 'view' && newUserPermissions.includes(module.id))}
+                                      onChange={(e) => {
+                                        if (e.target.checked) {
+                                          setNewUserPermissions([...newUserPermissions.filter(p => p !== module.id), permString]);
+                                        } else {
+                                          setNewUserPermissions(newUserPermissions.filter(id => id !== permString && id !== module.id));
+                                        }
+                                      }}
+                                    />
+                                  ) : (
+                                    <span className="text-zinc-300 dark:text-zinc-700">-</span>
+                                  )}
+                                </td>
+                              );
+                            })}
+                          </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               </form>
             </div>
@@ -485,9 +616,16 @@ export function Settings() {
                         </tr>
                       </thead>
                       <tbody>
-                        {AVAILABLE_MODULES.map(module => (
+                        {AVAILABLE_MODULES.map(module => {
+                          const Icon = moduleIcons[module.id] || SettingsIcon;
+                          return (
                           <tr key={module.id} className="border-b border-zinc-100 dark:border-zinc-800/50 last:border-0">
-                            <td className="py-2 text-zinc-700 dark:text-zinc-300">{module.label}</td>
+                            <td className="py-2 text-zinc-700 dark:text-zinc-300">
+                              <div className="flex items-center gap-2">
+                                <Icon className="h-4 w-4 text-violet-600 dark:text-violet-400" />
+                                <span>{module.label}</span>
+                              </div>
+                            </td>
                             {['view', 'add', 'edit', 'delete'].map(action => {
                               const permString = `${module.id}.${action}`;
                               const isAvailable = module.actions.includes(action);
@@ -513,7 +651,8 @@ export function Settings() {
                               );
                             })}
                           </tr>
-                        ))}
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>

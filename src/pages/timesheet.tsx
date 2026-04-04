@@ -9,9 +9,15 @@ import jsPDF from 'jspdf';
 import domtoimage from 'dom-to-image-more';
 
 export function Timesheet() {
-  const { employees, timesheets, addTimesheet, updateTimesheet, deleteTimesheet, addNotification } = useAppContext();
+  const { employees, timesheets, addTimesheet, updateTimesheet, deleteTimesheet, addNotification, currentUser } = useAppContext();
   const [searchTerm, setSearchTerm] = useState('');
   
+  // Find the employee record for the current user
+  const currentEmployee = React.useMemo(() => {
+    if (!currentUser) return null;
+    return employees.find(e => e.email === currentUser.email);
+  }, [currentUser, employees]);
+
   // Default to current month
   const currentMonth = new Date().toISOString().slice(0, 7);
   const [selectedMonth, setSelectedMonth] = useState(currentMonth);
@@ -23,7 +29,7 @@ export function Timesheet() {
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
   
   const [formData, setFormData] = useState({
-    employeeId: '',
+    employeeId: currentEmployee ? currentEmployee.id : '',
     month: currentMonth,
     workingDays: 30,
     absenceDays: 0,
@@ -36,15 +42,26 @@ export function Timesheet() {
     notes: ''
   });
 
+  // Reset employeeId when modal opens if user is an employee
+  React.useEffect(() => {
+    if (isAddModalOpen && currentEmployee && currentUser?.role === 'Employee') {
+      setFormData(prev => ({ ...prev, employeeId: currentEmployee.id }));
+    }
+  }, [isAddModalOpen, currentEmployee, currentUser]);
+
   const filteredTimesheets = useMemo(() => {
     return timesheets
       .filter(t => {
+        // If user is an employee, only show their own records
+        if (currentUser?.role === 'Employee' && currentEmployee && t.employeeId !== currentEmployee.id) {
+          return false;
+        }
         const matchesSearch = t.employeeName.includes(searchTerm) || t.jobTitle.includes(searchTerm);
         const matchesMonth = t.month === selectedMonth;
         return matchesSearch && matchesMonth;
       })
       .sort((a, b) => a.id.localeCompare(b.id)); // Sort sequentially by ID (which contains timestamp)
-  }, [timesheets, searchTerm, selectedMonth]);
+  }, [timesheets, searchTerm, selectedMonth, currentUser, currentEmployee]);
 
   const handleSave = (addAnother = false) => {
     const employee = employees.find(e => e.id === formData.employeeId);
@@ -434,7 +451,8 @@ export function Timesheet() {
                   <select
                     value={formData.employeeId}
                     onChange={handleEmployeeChange}
-                    className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+                    disabled={currentUser?.role === 'Employee'}
+                    className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary bg-white dark:bg-gray-700 text-gray-900 dark:text-white disabled:opacity-50"
                   >
                     <option value="">اختر الموظف...</option>
                     {employees.map(emp => (

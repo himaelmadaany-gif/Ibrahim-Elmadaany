@@ -10,6 +10,7 @@ import { Dashboard } from './pages/dashboard';
 import { Employees } from './pages/employees';
 import { EmployeeDetails } from './pages/employee-details';
 import { Organization } from './pages/organization';
+import { Companies } from './pages/companies';
 import { Leave } from './pages/leave';
 import { Login } from './pages/login';
 import { Register } from './pages/register';
@@ -19,6 +20,7 @@ import { Attendance } from './pages/attendance';
 import { Training } from './pages/training';
 import { Settings } from './pages/settings';
 import { Onboarding } from './pages/onboarding';
+import { NotificationsPage } from './pages/notifications';
 import { Templates } from './pages/templates';
 import { PlaceholderPage } from './pages/placeholder';
 import { Recruitment } from './pages/recruitment';
@@ -80,6 +82,7 @@ export default function App() {
           }>
           <Route index element={<PermissionRoute permission="dashboard"><Dashboard /></PermissionRoute>} />
           <Route path="organization" element={<PermissionRoute permission="organization"><Organization /></PermissionRoute>} />
+          <Route path="companies" element={<PermissionRoute permission="companies"><Companies /></PermissionRoute>} />
           <Route path="employees" element={<PermissionRoute permission="employees"><Employees /></PermissionRoute>} />
           <Route path="employees/:id" element={<PermissionRoute permission="employees"><EmployeeDetails /></PermissionRoute>} />
           <Route path="recruitment" element={<PermissionRoute permission="recruitment"><Recruitment /></PermissionRoute>} />
@@ -93,6 +96,7 @@ export default function App() {
           <Route path="performance" element={<PermissionRoute permission="performance"><Performance /></PermissionRoute>} />
           <Route path="training" element={<PermissionRoute permission="training"><Training /></PermissionRoute>} />
           <Route path="onboarding" element={<PermissionRoute permission="onboarding"><Onboarding /></PermissionRoute>} />
+          <Route path="notifications" element={<NotificationsPage />} />
           <Route path="templates" element={<PermissionRoute permission="templates"><Templates /></PermissionRoute>} />
           <Route path="settings" element={
             <PermissionRoute permission="settings">

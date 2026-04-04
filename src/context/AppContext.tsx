@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { db, auth } from '@/firebase';
-import { collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, getDocs, getDoc, writeBatch } from 'firebase/firestore';
+import { collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, getDocs, getDoc, writeBatch, query, where } from 'firebase/firestore';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 
 // --- Types ---
@@ -9,6 +9,7 @@ export type UserRole = 'Admin' | 'HR' | 'Manager' | 'Employee' | 'Pending';
 export const AVAILABLE_MODULES = [
   { id: 'dashboard', label: 'لوحة القيادة', actions: ['view', 'add', 'edit', 'delete'] },
   { id: 'organization', label: 'الهيكل التنظيمي', actions: ['view', 'add', 'edit', 'delete'] },
+  { id: 'companies', label: 'الشركات التابعة', actions: ['view', 'add', 'edit', 'delete'] },
   { id: 'employees', label: 'شؤون الموظفين', actions: ['view', 'add', 'edit', 'delete'] },
   { id: 'recruitment', label: 'التوظيف الذكي', actions: ['view', 'add', 'edit', 'delete'] },
   { id: 'contracts', label: 'إدارة العقود', actions: ['view', 'add', 'edit', 'delete'] },
@@ -30,13 +31,14 @@ export const getDefaultPermissions = (role: UserRole): string[] => {
     return AVAILABLE_MODULES.flatMap(m => m.actions.map(a => `${m.id}.${a}`));
   }
   if (role === 'HR' || role === 'Manager') {
-    const modules = ['dashboard', 'organization', 'employees', 'recruitment', 'contracts', 'disciplinary', 'wellness', 'records', 'onboarding', 'attendance', 'timesheets', 'leave', 'performance', 'training', 'templates'];
+    const modules = ['dashboard', 'organization', 'companies', 'employees', 'recruitment', 'contracts', 'disciplinary', 'wellness', 'records', 'onboarding', 'attendance', 'timesheets', 'leave', 'performance', 'training', 'templates'];
     return AVAILABLE_MODULES.filter(m => modules.includes(m.id)).flatMap(m => m.actions.map(a => `${m.id}.${a}`));
   }
   if (role === 'Employee') {
     return [
       'dashboard.view',
       'organization.view',
+      'companies.view',
       'attendance.view', 'attendance.add',
       'timesheets.view', 'timesheets.add',
       'leave.view', 'leave.add',
@@ -64,11 +66,18 @@ export interface CustodyItem {
   status: 'active' | 'returned';
 }
 
+export interface Company {
+  id: string;
+  name: string;
+  description?: string;
+}
+
 export interface Employee {
   id: string;
   name: string;
   role: string;
   department: string;
+  companyId?: string;
   status: 'نشط' | 'في إجازة' | 'مستقيل';
   joinDate: string;
   email: string;
@@ -111,6 +120,7 @@ export interface Department {
   id: string;
   name: string;
   managerId?: string;
+  companyId?: string;
 }
 
 export interface AttendanceRecord {
@@ -242,6 +252,11 @@ interface AppContextType {
   login: (user: User) => void;
   logout: () => void;
   
+  companies: Company[];
+  addCompany: (company: Omit<Company, 'id'>) => void;
+  updateCompany: (id: string, company: Partial<Company>) => void;
+  deleteCompany: (id: string) => void;
+
   employees: Employee[];
   addEmployee: (emp: Omit<Employee, 'id'>) => void;
   addEmployees: (emps: Omit<Employee, 'id'>[]) => void;
@@ -310,7 +325,7 @@ interface AppContextType {
   toggleTask: (id: string) => void;
 
   notifications: Notification[];
-  addNotification: (notif: Omit<Notification, 'id' | 'date' | 'read'>) => void;
+  addNotification: (notifOrMessage: (Omit<Notification, 'id' | 'date' | 'read' | 'userId'> & { userId?: string }) | string, type?: Notification['type']) => void;
   markNotificationRead: (id: string) => void;
   clearNotifications: () => void;
 
@@ -352,6 +367,8 @@ export interface DashboardWidget {
 
 export interface Task {
   id: string;
+  userId: string; // The user who assigned the task
+  assignedTo: string; // The user assigned to the task
   title: string;
   description: string;
   priority: 'عالية' | 'متوسطة' | 'منخفضة';
@@ -362,6 +379,7 @@ export interface Task {
 
 export interface Notification {
   id: string;
+  userId: string;
   title: string;
   message: string;
   type: 'info' | 'success' | 'warning' | 'error';
@@ -391,6 +409,7 @@ const initialScales: SalaryScale[] = [];
 const initialDashboardWidgets: DashboardWidget[] = [
   { id: 'alerts', title: 'التنبيهات وتوصيات الذكاء الاصطناعي', visible: true, accentColor: 'amber' },
   { id: 'kpis', title: 'مؤشرات الأداء الرئيسية (KPIs)', visible: true, accentColor: 'indigo' },
+  { id: 'companies', title: 'الشركات التابعة', visible: true, accentColor: 'violet' },
   { id: 'tasks', title: 'المهام المعلقة', visible: true, accentColor: 'indigo' },
   { id: 'turnover', title: 'معدل الدوران السنوي', visible: true, accentColor: 'red' },
   { id: 'departments', title: 'توزيع الموظفين حسب الإدارة', visible: true, accentColor: 'emerald' },
@@ -416,6 +435,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return stored ? JSON.parse(stored) : defaultValue;
   };
 
+  const [companies, setCompanies] = useState<Company[]>([]);
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [performanceReviews, setPerformanceReviews] = useState<PerformanceReview[]>([]);
   const [salaryScales, setSalaryScales] = useState<SalaryScale[]>([]);
@@ -525,6 +545,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }));
     }
 
+    if (hasPermission('companies')) {
+      unsubs.push(onSnapshot(collection(db, 'companies'), (snapshot) => {
+        setCompanies(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as Company)));
+      }));
+    }
+
     if (hasPermission('organization')) {
       unsubs.push(onSnapshot(collection(db, 'departments'), (snapshot) => {
         setDepartments(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as Department)));
@@ -597,13 +623,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }));
     }
 
-    // Always subscribe to tasks, notifications, and users for approved users
+    // Always subscribe to tasks and users for approved users
     unsubs.push(onSnapshot(collection(db, 'tasks'), (snapshot) => {
       setTasks(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as Task)));
     }));
-    unsubs.push(onSnapshot(collection(db, 'notifications'), (snapshot) => {
+    
+    // Subscribe to notifications for the current user
+    const notificationsQuery = query(
+      collection(db, 'notifications'), 
+      where('userId', '==', currentUser.id)
+    );
+    unsubs.push(onSnapshot(notificationsQuery, (snapshot) => {
       setNotifications(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as Notification)));
     }));
+
     unsubs.push(onSnapshot(collection(db, 'users'), (snapshot) => {
       setRegisteredUsers(snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id } as User)));
     }));
@@ -634,10 +667,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     localStorage.removeItem('hr_user');
   };
 
+  const addCompany = async (company: Omit<Company, 'id'>) => {
+    const newId = `C-${Date.now()}`;
+    await setDoc(doc(db, 'companies', newId), { ...company, id: newId });
+  };
+
+  const updateCompany = async (id: string, updates: Partial<Company>) => {
+    await updateDoc(doc(db, 'companies', id), updates);
+  };
+
+  const deleteCompany = async (id: string) => {
+    await deleteDoc(doc(db, 'companies', id));
+  };
+
   const addEmployee = async (emp: Omit<Employee, 'id'>) => {
     const newId = `EMP-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
     await setDoc(doc(db, 'employees', newId), { ...emp, id: newId });
     await setDoc(doc(db, 'leaveBalances', newId), { employeeId: newId, annual: 30, sick: 15, unpaid: 0 });
+    
+    // Notify HR/Admins about new employee
+    const admins = registeredUsers.filter(u => u.role === 'Admin' || u.role === 'HR');
+    for (const admin of admins) {
+      await addNotification({
+        userId: admin.id,
+        title: 'موظف جديد',
+        message: `تمت إضافة موظف جديد: ${emp.name} في إدارة ${emp.department}`,
+        type: 'success'
+      });
+    }
   };
 
   const addEmployees = async (emps: Omit<Employee, 'id'>[]) => {
@@ -675,6 +732,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const addReview = async (review: Omit<PerformanceReview, 'id'>) => {
     const newId = `REV-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
     await setDoc(doc(db, 'performanceReviews', newId), { ...review, id: newId });
+    
+    // Notify employee about performance review
+    const employee = employees.find(e => e.id === review.employeeId);
+    if (employee) {
+      const user = registeredUsers.find(u => u.email === employee.email);
+      if (user) {
+        await addNotification({
+          userId: user.id,
+          title: 'تقييم أداء جديد',
+          message: `تم إصدار تقييم أداء جديد لك لعام ${review.year} الربع ${review.quarter}`,
+          type: 'info'
+        });
+      }
+    }
   };
 
   const updateReview = async (id: string, review: Partial<PerformanceReview>) => {
@@ -709,10 +780,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const addLeaveRequest = async (req: Omit<LeaveRequest, 'id'>) => {
     const newId = `LR-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
     await setDoc(doc(db, 'leaveRequests', newId), { ...req, id: newId });
+    
+    // Notify HR/Admins about new leave request
+    const admins = registeredUsers.filter(u => u.role === 'Admin' || u.role === 'HR');
+    const employee = employees.find(e => e.id === req.employeeId);
+    
+    for (const admin of admins) {
+      await addNotification({
+        userId: admin.id,
+        title: 'طلب إجازة جديد',
+        message: `قدم الموظف ${employee?.name || req.employeeId} طلب إجازة جديد (${req.type})`,
+        type: 'info'
+      });
+    }
   };
 
   const updateLeaveRequest = async (id: string, req: Partial<LeaveRequest>) => {
+    const oldReq = leaveRequests.find(r => r.id === id);
     await updateDoc(doc(db, 'leaveRequests', id), req);
+    
+    // Notify employee if status changed
+    if (req.status && oldReq && req.status !== oldReq.status) {
+      const user = registeredUsers.find(u => u.email === employees.find(e => e.id === oldReq.employeeId)?.email);
+      if (user) {
+        await addNotification({
+          userId: user.id,
+          title: 'تحديث حالة طلب الإجازة',
+          message: `تم ${req.status} طلب الإجازة الخاص بك (${oldReq.type})`,
+          type: req.status === 'معتمدة' ? 'success' : req.status === 'مرفوضة' ? 'error' : 'info'
+        });
+      }
+    }
   };
 
   const deleteLeaveRequest = async (id: string) => {
@@ -744,6 +842,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const addContract = async (contract: Omit<Contract, 'id'>) => {
     const newId = `C-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
     await setDoc(doc(db, 'contracts', newId), { ...contract, id: newId });
+    
+    // Notify employee about new contract
+    const employee = employees.find(e => e.id === contract.employeeId);
+    if (employee) {
+      const user = registeredUsers.find(u => u.email === employee.email);
+      if (user) {
+        await addNotification({
+          userId: user.id,
+          title: 'عقد جديد',
+          message: `تم إصدار عقد جديد لك من نوع ${contract.type}`,
+          type: 'info'
+        });
+      }
+    }
   };
 
   const updateContract = async (id: string, contract: Partial<Contract>) => {
@@ -757,6 +869,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const addViolation = async (violation: Omit<Violation, 'id'>) => {
     const newId = `V-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
     await setDoc(doc(db, 'violations', newId), { ...violation, id: newId });
+    
+    // Notify employee about violation
+    const employee = employees.find(e => e.id === violation.employeeId);
+    if (employee) {
+      const user = registeredUsers.find(u => u.email === employee.email);
+      if (user) {
+        await addNotification({
+          userId: user.id,
+          title: 'مخالفة جديدة',
+          message: `تم تسجيل مخالفة جديدة بحقك: ${violation.type}`,
+          type: 'error'
+        });
+      }
+    }
   };
 
   const updateViolation = async (id: string, violation: Partial<Violation>) => {
@@ -796,6 +922,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const addTask = async (task: Omit<Task, 'id' | 'completed'>) => {
     const newId = `T-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
     await setDoc(doc(db, 'tasks', newId), { ...task, id: newId, completed: false });
+    
+    // Notify assigned user
+    await addNotification({
+      userId: task.assignedTo,
+      title: 'مهمة جديدة مسندة إليك',
+      message: `تم إسناد مهمة جديدة لك: ${task.title}`,
+      type: 'info'
+    });
   };
 
   const updateTask = async (id: string, task: Partial<Task>) => {
@@ -809,13 +943,45 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const toggleTask = async (id: string) => {
     const task = tasks.find(t => t.id === id);
     if (task) {
-      await updateDoc(doc(db, 'tasks', id), { completed: !task.completed });
+      const newStatus = !task.completed;
+      await updateDoc(doc(db, 'tasks', id), { completed: newStatus });
+      
+      // Notify assigner if someone else completed the task
+      if (newStatus && task.userId !== task.assignedTo) {
+        await addNotification({
+          userId: task.userId,
+          title: 'اكتملت المهمة',
+          message: `أكمل الموظف المهمة المسندة إليه: ${task.title}`,
+          type: 'success'
+        });
+      }
     }
   };
 
-  const addNotification = async (notif: Omit<Notification, 'id' | 'date' | 'read'>) => {
+  const addNotification = async (notifOrMessage: (Omit<Notification, 'id' | 'date' | 'read' | 'userId'> & { userId?: string }) | string, type?: Notification['type']) => {
+    let notif: Omit<Notification, 'id' | 'date' | 'read' | 'userId'> & { userId?: string };
+    
+    if (typeof notifOrMessage === 'string') {
+      notif = {
+        title: type === 'success' ? 'نجاح' : type === 'error' ? 'خطأ' : type === 'warning' ? 'تنبيه' : 'معلومة',
+        message: notifOrMessage,
+        type: type || 'info'
+      };
+    } else {
+      notif = notifOrMessage;
+    }
+    
+    const userId = notif.userId || currentUser?.id;
+    if (!userId) return;
+    
     const newId = `N-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
-    await setDoc(doc(db, 'notifications', newId), { ...notif, id: newId, date: new Date().toISOString(), read: false });
+    await setDoc(doc(db, 'notifications', newId), { 
+      ...notif, 
+      userId,
+      id: newId, 
+      date: new Date().toISOString(), 
+      read: false 
+    });
   };
 
   const markNotificationRead = async (id: string) => {
@@ -924,6 +1090,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   return (
     <AppContext.Provider value={{
       currentUser, isAuthReady, login, logout,
+      companies,
+      addCompany,
+      updateCompany,
+      deleteCompany,
       employees, addEmployee, addEmployees, updateEmployee, deleteEmployee,
       departments, addDepartment, updateDepartment, deleteDepartment,
       performanceReviews, addReview, updateReview, deleteReview,

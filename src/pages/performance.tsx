@@ -22,7 +22,7 @@ import { useAppContext } from '@/context/AppContext';
 import * as XLSX from 'xlsx';
 
 export function Performance() {
-  const { employees, performanceReviews, addReview, updateReview, deleteReview, attendance, hasPermission } = useAppContext();
+  const { employees, performanceReviews, addReview, updateReview, deleteReview, attendance, hasPermission, currentUser } = useAppContext();
   const canAddPerformance = hasPermission('performance', 'add');
   const canEditPerformance = hasPermission('performance', 'edit');
   const canDeletePerformance = hasPermission('performance', 'delete');
@@ -31,14 +31,27 @@ export function Performance() {
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [editingReview, setEditingReview] = useState<any>(null);
   
+  // Find the employee record for the current user
+  const currentEmployee = React.useMemo(() => {
+    if (!currentUser) return null;
+    return employees.find(e => e.email === currentUser.email);
+  }, [currentUser, employees]);
+
   const [newReview, setNewReview] = useState({
-    employeeId: '',
+    employeeId: currentEmployee ? currentEmployee.id : '',
     year: new Date().getFullYear().toString(),
     quarter: 'Q1',
     rating: 'جيد',
     score: 80,
     comments: ''
   });
+
+  // Reset employeeId when modal opens if user is an employee
+  React.useEffect(() => {
+    if (isAddModalOpen && currentEmployee && currentUser?.role === 'Employee') {
+      setNewReview(prev => ({ ...prev, employeeId: currentEmployee.id }));
+    }
+  }, [isAddModalOpen, currentEmployee, currentUser]);
 
   const handleAddReview = (e: React.FormEvent) => {
     e.preventDefault();
@@ -107,13 +120,17 @@ export function Performance() {
 
   const filteredReviews = useMemo(() => {
     return performanceReviews.filter(review => {
+      // If user is an employee, only show their own records
+      if (currentUser?.role === 'Employee' && currentEmployee && review.employeeId !== currentEmployee.id) {
+        return false;
+      }
       const emp = employees.find(e => e.id === review.employeeId);
       const matchesSearch = emp && (emp.name.includes(searchTerm) || emp.id.includes(searchTerm));
       const matchesRating = filters.rating === 'الكل' || review.rating === filters.rating;
       const matchesQuarter = filters.quarter === 'الكل' || review.quarter === filters.quarter;
       return matchesSearch && matchesRating && matchesQuarter;
     });
-  }, [performanceReviews, employees, searchTerm, filters]);
+  }, [performanceReviews, employees, searchTerm, filters, currentUser, currentEmployee]);
 
   const handleExport = () => {
     const exportData = filteredReviews.map(review => {
@@ -449,7 +466,8 @@ export function Performance() {
                   <label className="text-sm font-bold text-zinc-700 dark:text-zinc-300">الموظف</label>
                   <select 
                     required 
-                    className="flex h-10 w-full rounded-xl border border-zinc-200 dark:border-zinc-700 bg-transparent dark:bg-zinc-800 px-3 py-2 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 dark:text-white" 
+                    disabled={currentUser?.role === 'Employee'}
+                    className="flex h-10 w-full rounded-xl border border-zinc-200 dark:border-zinc-700 bg-transparent dark:bg-zinc-800 px-3 py-2 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 dark:text-white disabled:opacity-50" 
                     value={newReview.employeeId} 
                     onChange={e => setNewReview({...newReview, employeeId: e.target.value})}
                   >

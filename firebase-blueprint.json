@@ -33,6 +33,7 @@
         "contractType": { "type": "string", "enum": ["سنوي", "متعاون", "متعاون مؤقت", "عمالة أجنبية", "متدرب"] },
         "contractEndDate": { "type": "string" },
         "managerId": { "type": "string" },
+        "companyId": { "type": "string" },
         "custody": {
           "type": "array",
           "items": {
@@ -47,7 +48,17 @@
           }
         }
       },
-      "required": ["name", "role", "department", "status", "joinDate", "email", "phone", "nationality", "country", "city", "dob", "salary", "bankAccount", "contractType"]
+      "required": ["name", "role", "department", "status", "joinDate", "email", "phone", "nationality", "country", "city", "dob", "salary", "bankAccount", "contractType", "companyId"]
+    },
+    "Company": {
+      "title": "Company",
+      "description": "A subsidiary or holding company",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "description": { "type": "string" }
+      },
+      "required": ["name"]
     },
     "Department": {
       "title": "Department",
@@ -144,6 +155,8 @@
       "description": "A task",
       "type": "object",
       "properties": {
+        "userId": { "type": "string" },
+        "assignedTo": { "type": "string" },
         "title": { "type": "string" },
         "description": { "type": "string" },
         "priority": { "type": "string", "enum": ["عالية", "متوسطة", "منخفضة"] },
@@ -151,20 +164,21 @@
         "completed": { "type": "boolean" },
         "link": { "type": "string" }
       },
-      "required": ["title", "description", "priority", "dueDate", "completed"]
+      "required": ["userId", "assignedTo", "title", "description", "priority", "dueDate", "completed"]
     },
     "Notification": {
       "title": "Notification",
       "description": "A notification",
       "type": "object",
       "properties": {
+        "userId": { "type": "string" },
         "title": { "type": "string" },
         "message": { "type": "string" },
         "type": { "type": "string", "enum": ["info", "success", "warning", "error"] },
         "date": { "type": "string" },
         "read": { "type": "boolean" }
       },
-      "required": ["title", "message", "type", "date", "read"]
+      "required": ["userId", "title", "message", "type", "date", "read"]
     },
     "OnboardingTask": {
       "title": "Onboarding Task",
@@ -197,6 +211,10 @@
     }
   },
   "firestore": {
+    "companies/{companyId}": {
+      "schema": "Company",
+      "description": "Companies"
+    },
     "users/{userId}": {
       "schema": "User",
       "description": "Registered users"

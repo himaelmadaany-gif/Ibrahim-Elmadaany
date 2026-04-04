@@ -262,10 +262,12 @@ function SortableModalItem(props: { id: string; children: React.ReactNode; class
 
 export function Dashboard() {
   const { 
+    companies,
     employees, 
     theme, 
     dashboardWidgets, 
     updateDashboardWidgets,
+    currentUser,
     tasks,
     addTask,
     updateTask,
@@ -393,6 +395,25 @@ export function Dashboard() {
   const avgPerformance = performanceReviews.length > 0 
     ? Math.round(performanceReviews.reduce((acc, rev) => acc + rev.score, 0) / performanceReviews.length) 
     : 0;
+
+  // Company Distribution
+  const compCounts = employees.reduce((acc, emp) => {
+    const compId = emp.companyId || 'unassigned';
+    if (!acc[compId]) {
+      acc[compId] = { count: 0, active: 0, onLeave: 0, totalSalary: 0 };
+    }
+    acc[compId].count += 1;
+    if (emp.status === 'نشط') acc[compId].active += 1;
+    if (emp.status === 'في إجازة') acc[compId].onLeave += 1;
+    acc[compId].totalSalary += (emp.salary || 0);
+    return acc;
+  }, {} as Record<string, { count: number, active: number, onLeave: number, totalSalary: number }>);
+  
+  const dynamicCompanyData = Object.entries(compCounts).map(([id, data]) => {
+    if (id === 'unassigned') return { id, name: 'غير معين', ...data };
+    const comp = companies.find(c => c.id === id);
+    return { id, name: comp ? comp.name : 'شركة غير معروفة', ...data };
+  }).sort((a, b) => b.count - a.count);
 
   // Nationality Distribution
   const natCounts = employees.reduce((acc, emp) => {
@@ -557,14 +578,16 @@ export function Dashboard() {
   }));
 
   const handleAddTask = () => {
-    if (!newTask.title) return;
+    if (!newTask.title || !currentUser) return;
     addTask({
+      userId: currentUser.id,
+      assignedTo: currentUser.id,
       title: newTask.title,
       description: newTask.description,
       priority: newTask.priority,
       dueDate: newTask.dueDate || 'غير محدد'
     });
-    setNewTask({ title: '', description: '', priority: 'متوسطة', dueDate: '' });
+    setNewTask({ title: '', description: '', priority: 'متوسطة' as Task['priority'], dueDate: '' });
     setIsAddTaskModalOpen(false);
   };
 
@@ -780,6 +803,67 @@ export function Dashboard() {
                 </ResponsiveContainer>
               </CardContent>
             </Card>
+          </SortableItem>
+        );
+      case 'companies':
+        return (
+          <SortableItem id="companies" key="companies">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <Card className="dark:bg-zinc-900 dark:border-zinc-800 rounded-2xl overflow-hidden shadow-sm">
+                <CardHeader>
+                  <CardTitle className="dark:text-white">توزيع الموظفين حسب الشركة</CardTitle>
+                  <CardDescription className="dark:text-zinc-400">عدد الموظفين في كل شركة تابعة</CardDescription>
+                </CardHeader>
+                <CardContent className="h-[300px]">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={dynamicCompanyData} margin={{ top: 10, right: 0, left: 30, bottom: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={theme === 'dark' ? '#27272a' : '#e4e4e7'} />
+                      <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: theme === 'dark' ? '#71717a' : '#52525b', fontSize: 11 }} />
+                      <YAxis axisLine={false} tickLine={false} tick={{ fill: theme === 'dark' ? '#71717a' : '#52525b', fontSize: 11 }} orientation="right" />
+                      <Tooltip 
+                        cursor={{ fill: theme === 'dark' ? '#27272a' : '#f4f4f5' }}
+                        contentStyle={{ 
+                          borderRadius: '12px', 
+                          border: 'none', 
+                          boxShadow: '0 10px 15px -3px rgb(0 0 0 / 0.1)',
+                          backgroundColor: theme === 'dark' ? '#18181b' : '#ffffff',
+                          color: theme === 'dark' ? '#f4f4f5' : '#18181b'
+                        }}
+                      />
+                      <Bar dataKey="count" fill={accent.fill} radius={[4, 4, 0, 0]} name="عدد الموظفين" />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </CardContent>
+              </Card>
+              <Card className="dark:bg-zinc-900 dark:border-zinc-800 rounded-2xl overflow-hidden shadow-sm">
+                <CardHeader>
+                  <CardTitle className="dark:text-white">بيانات الشركات التابعة</CardTitle>
+                  <CardDescription className="dark:text-zinc-400">تفاصيل الموظفين لكل شركة</CardDescription>
+                </CardHeader>
+                <CardContent className="h-[300px] overflow-y-auto pr-2">
+                  <div className="space-y-4">
+                    {dynamicCompanyData.map((company, index) => (
+                      <div key={index} className="flex items-center justify-between p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-800/50">
+                        <div>
+                          <p className="font-bold text-zinc-900 dark:text-white text-sm">{company.name}</p>
+                          <div className="flex gap-3 mt-2 text-xs text-zinc-500 dark:text-zinc-400">
+                            <span className="flex items-center gap-1"><Users className="h-3 w-3" /> {company.count} موظف</span>
+                            <span className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400"><CheckCircle2 className="h-3 w-3" /> {company.active} نشط</span>
+                          </div>
+                        </div>
+                        <div className="text-left">
+                          <p className="text-xs text-zinc-500 dark:text-zinc-400">إجمالي الرواتب</p>
+                          <p className="font-bold text-zinc-900 dark:text-white mt-1">{company.totalSalary.toLocaleString()} ر.س</p>
+                        </div>
+                      </div>
+                    ))}
+                    {dynamicCompanyData.length === 0 && (
+                      <div className="text-center py-8 text-zinc-500 dark:text-zinc-400">لا توجد بيانات للشركات</div>
+                    )}
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
           </SortableItem>
         );
       case 'departments':

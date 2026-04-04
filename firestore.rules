@@ -45,8 +45,9 @@ service cloud.firestore {
                 (module == 'employees' && getUserData().role in ['HR', 'Manager']) ||
                 (module == 'onboarding' && getUserData().role in ['HR', 'Manager']) ||
                 (module == 'organization' && getUserData().role in ['HR', 'Manager']) ||
+                (module == 'companies' && getUserData().role in ['HR', 'Manager']) ||
                 (module == 'settings' && getUserData().role == 'Admin') ||
-                (module != 'employees' && module != 'onboarding' && module != 'organization' && module != 'settings')
+                (module != 'employees' && module != 'onboarding' && module != 'organization' && module != 'companies' && module != 'settings')
               )
             )
           )
@@ -81,6 +82,13 @@ service cloud.firestore {
       allow create: if hasPermission('organization', 'add');
       allow update: if hasPermission('organization', 'edit');
       allow delete: if hasPermission('organization', 'delete');
+    }
+
+    match /companies/{companyId} {
+      allow read: if hasPermission('companies', 'view');
+      allow create: if hasPermission('companies', 'add');
+      allow update: if hasPermission('companies', 'edit');
+      allow delete: if hasPermission('companies', 'delete');
     }
 
     match /performanceReviews/{reviewId} {

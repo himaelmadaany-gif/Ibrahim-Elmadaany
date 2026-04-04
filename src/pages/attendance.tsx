@@ -22,7 +22,7 @@ import { useAppContext } from '@/context/AppContext';
 import * as XLSX from 'xlsx';
 
 export function Attendance() {
-  const { employees, attendance, addAttendance, updateAttendance, deleteAttendance, hasPermission } = useAppContext();
+  const { employees, attendance, addAttendance, updateAttendance, deleteAttendance, hasPermission, currentUser } = useAppContext();
   const canAddAttendance = hasPermission('attendance', 'add');
   const canEditAttendance = hasPermission('attendance', 'edit');
   const canDeleteAttendance = hasPermission('attendance', 'delete');
@@ -32,13 +32,26 @@ export function Attendance() {
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [editingRecord, setEditingRecord] = useState<any>(null);
   
+  // Find the employee record for the current user
+  const currentEmployee = React.useMemo(() => {
+    if (!currentUser) return null;
+    return employees.find(e => e.email === currentUser.email);
+  }, [currentUser, employees]);
+
   const [newRecord, setNewRecord] = useState({
-    employeeId: '',
+    employeeId: currentEmployee ? currentEmployee.id : '',
     date: selectedDate,
     status: 'حاضر',
     checkIn: '08:00',
     checkOut: '16:00'
   });
+
+  // Reset employeeId when modal opens if user is an employee
+  React.useEffect(() => {
+    if (isAddModalOpen && currentEmployee && currentUser?.role === 'Employee') {
+      setNewRecord(prev => ({ ...prev, employeeId: currentEmployee.id }));
+    }
+  }, [isAddModalOpen, currentEmployee, currentUser]);
 
   const handleAddRecord = (e: React.FormEvent) => {
     e.preventDefault();
@@ -99,13 +112,17 @@ export function Attendance() {
 
   const filteredAttendance = useMemo(() => {
     return attendance.filter(record => {
+      // If user is an employee, only show their own records
+      if (currentUser?.role === 'Employee' && currentEmployee && record.employeeId !== currentEmployee.id) {
+        return false;
+      }
       const emp = employees.find(e => e.id === record.employeeId);
       const matchesSearch = emp && (emp.name.includes(searchTerm) || emp.id.includes(searchTerm));
       const matchesDate = record.date === selectedDate;
       const matchesStatus = filters.status === 'الكل' || record.status === filters.status;
       return matchesSearch && matchesDate && matchesStatus;
     });
-  }, [attendance, employees, searchTerm, selectedDate, filters]);
+  }, [attendance, employees, searchTerm, selectedDate, filters, currentUser, currentEmployee]);
 
   const handleExport = () => {
     const exportData = filteredAttendance.map(record => {
@@ -440,7 +457,8 @@ export function Attendance() {
                   <label className="text-sm font-bold text-zinc-700 dark:text-zinc-300">الموظف</label>
                   <select 
                     required 
-                    className="flex h-10 w-full rounded-xl border border-zinc-200 dark:border-zinc-700 bg-transparent dark:bg-zinc-800 px-3 py-2 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 dark:text-white" 
+                    disabled={currentUser?.role === 'Employee'}
+                    className="flex h-10 w-full rounded-xl border border-zinc-200 dark:border-zinc-700 bg-transparent dark:bg-zinc-800 px-3 py-2 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 dark:text-white disabled:opacity-50" 
                     value={newRecord.employeeId} 
                     onChange={e => setNewRecord({...newRecord, employeeId: e.target.value})}
                   >

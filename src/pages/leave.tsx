@@ -18,14 +18,28 @@ import * as XLSX from 'xlsx';
 import { useAppContext } from '@/context/AppContext';
 
 export function Leave() {
-  const { employees, leaveBalances, updateLeaveBalance, leaveRequests, addLeaveRequest, updateLeaveRequest, deleteLeaveRequest, hasPermission } = useAppContext();
+  const { employees, leaveBalances, updateLeaveBalance, leaveRequests, addLeaveRequest, updateLeaveRequest, deleteLeaveRequest, hasPermission, currentUser } = useAppContext();
   const canAddLeave = hasPermission('leave', 'add');
   const canEditLeave = hasPermission('leave', 'edit');
   const canDeleteLeave = hasPermission('leave', 'delete');
   const [isAddModalOpen, setIsAddModalOpen] = React.useState(false);
+  
+  // Find the employee record for the current user
+  const currentEmployee = React.useMemo(() => {
+    if (!currentUser) return null;
+    return employees.find(e => e.email === currentUser.email);
+  }, [currentUser, employees]);
+
   const [newRequest, setNewRequest] = React.useState({
-    employeeId: '', type: 'إجازة سنوية', startDate: '', endDate: ''
+    employeeId: currentEmployee ? currentEmployee.id : '', type: 'إجازة سنوية', startDate: '', endDate: ''
   });
+
+  // Reset employeeId when modal opens if user is an employee
+  React.useEffect(() => {
+    if (isAddModalOpen && currentEmployee && currentUser?.role === 'Employee') {
+      setNewRequest(prev => ({ ...prev, employeeId: currentEmployee.id }));
+    }
+  }, [isAddModalOpen, currentEmployee, currentUser]);
 
   const handleAddRequest = (e: React.FormEvent) => {
     e.preventDefault();
@@ -124,13 +138,17 @@ export function Leave() {
 
   const filteredRequests = useMemo(() => {
     return leaveRequests.filter(req => {
+      // If user is an employee, only show their own requests
+      if (currentUser?.role === 'Employee' && currentEmployee && req.employeeId !== currentEmployee.id) {
+        return false;
+      }
       const emp = employees.find(e => e.id === req.employeeId);
       const matchesSearch = emp && (emp.name.includes(searchTerm) || emp.id.includes(searchTerm));
       const matchesStatus = filters.status === 'الكل' || req.status === filters.status;
       const matchesType = filters.type === 'الكل' || req.type === filters.type;
       return matchesSearch && matchesStatus && matchesType;
     });
-  }, [leaveRequests, employees, searchTerm, filters]);
+  }, [leaveRequests, employees, searchTerm, filters, currentUser, currentEmployee]);
 
   const handleExport = () => {
     const exportData = filteredRequests.map(req => {
@@ -443,7 +461,7 @@ export function Leave() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {employees.map(emp => {
+                {employees.filter(emp => currentUser?.role !== 'Employee' || emp.id === currentEmployee?.id).map(emp => {
                   const balance = leaveBalances.find(b => b.employeeId === emp.id) || { annual: 0, sick: 0, unpaid: 0 };
                   const lastRequest = [...leaveRequests]
                     .filter(r => r.employeeId === emp.id)
@@ -514,7 +532,8 @@ export function Leave() {
                   <label className="text-sm font-bold text-zinc-700 dark:text-zinc-300">الموظف</label>
                   <select 
                     required 
-                    className="flex h-10 w-full rounded-xl border border-zinc-200 dark:border-zinc-700 bg-transparent dark:bg-zinc-800 px-3 py-2 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 dark:text-white" 
+                    disabled={currentUser?.role === 'Employee'}
+                    className="flex h-10 w-full rounded-xl border border-zinc-200 dark:border-zinc-700 bg-transparent dark:bg-zinc-800 px-3 py-2 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 dark:text-white disabled:opacity-50" 
                     value={newRequest.employeeId} 
                     onChange={e => setNewRequest({...newRequest, employeeId: e.target.value})}
                   >

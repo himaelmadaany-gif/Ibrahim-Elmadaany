@@ -123,25 +123,69 @@ const OrgNode = ({ node, level = 0 }: { node: any, level?: number }) => {
 };
 
 export function Organization() {
-  const { employees, departments } = useAppContext();
+  const { employees, departments, companies } = useAppContext();
 
   // Helper to build tree from flat employee list
   const buildOrgTree = () => {
     const ceo = employees.find(e => e.role.includes('رئيس تنفيذي') || e.role.includes('مدير عام')) || employees[0];
     
-    const children = departments.map(dept => {
-      const deptEmps = employees.filter(e => e.department === dept.name);
-      const manager = dept.managerId ? employees.find(e => e.id === dept.managerId) : null;
+    // Build companies level
+    const companyNodes = companies.map(company => {
+      const companyEmps = employees.filter(e => e.companyId === company.id);
       
+      // Build departments level within this company
+      const companyDepts = departments.filter(d => d.companyId === company.id).map(dept => {
+        const deptEmps = companyEmps.filter(e => e.department === dept.name);
+        const manager = dept.managerId ? employees.find(e => e.id === dept.managerId) : null;
+        
+        return {
+          id: `${company.id}-${dept.id}`,
+          name: `إدارة ${dept.name}`,
+          role: manager ? manager.role : 'مدير إدارة',
+          employee: manager ? manager.name : 'غير محدد',
+          count: deptEmps.length,
+          children: []
+        };
+      });
+
       return {
-        id: dept.id,
-        name: `إدارة ${dept.name}`,
-        role: manager ? manager.role : 'مدير إدارة',
-        employee: manager ? manager.name : 'غير محدد',
-        count: deptEmps.length,
-        children: []
+        id: company.id,
+        name: company.name,
+        role: 'شركة تابعة',
+        employee: company.manager || 'غير محدد',
+        count: companyEmps.length,
+        children: companyDepts
       };
     });
+
+    // Employees without a company
+    const unassignedEmps = employees.filter(e => !e.companyId);
+    if (unassignedEmps.length > 0 || departments.some(d => !d.companyId)) {
+      const unassignedDepts = departments.filter(d => !d.companyId).map(dept => {
+        const deptEmps = unassignedEmps.filter(e => e.department === dept.name);
+        const manager = dept.managerId ? employees.find(e => e.id === dept.managerId) : null;
+        
+        return {
+          id: `unassigned-${dept.id}`,
+          name: `إدارة ${dept.name}`,
+          role: manager ? manager.role : 'مدير إدارة',
+          employee: manager ? manager.name : 'غير محدد',
+          count: deptEmps.length,
+          children: []
+        };
+      });
+
+      if (unassignedDepts.length > 0) {
+        companyNodes.push({
+          id: 'unassigned-company',
+          name: 'المركز الرئيسي',
+          role: 'إدارة عامة',
+          employee: 'غير محدد',
+          count: unassignedEmps.length,
+          children: unassignedDepts
+        });
+      }
+    }
 
     return {
       id: 'ORG-1',
@@ -149,7 +193,7 @@ export function Organization() {
       role: ceo ? ceo.role : 'CEO',
       employee: ceo ? ceo.name : 'غير محدد',
       count: employees.length,
-      children: children.filter(d => d.count > 0)
+      children: companyNodes
     };
   };
 
